@@ -3,7 +3,7 @@ FROM python:3.13.11-slim
 WORKDIR /app
 
 # Install pdm
-RUN pip install --no-cache-dir pdm==2.29.0
+RUN pip install --no-cache-dir "pdm[locked]==2.29.0"
 
 # Expose port
 EXPOSE 8000
