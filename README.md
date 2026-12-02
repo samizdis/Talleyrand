@@ -22,15 +22,46 @@ Also in the box: insight highlights that feed later answers, cross-links between
 
 ## What you need to use it
 
-- A Google account (sign-in is Google OAuth only).
+- A Google account (sign-in on talleyrand.app is Google OAuth only). A [self-hosted instance](#self-host-on-your-own-machine) can run without any sign-in instead.
 - **An OpenAI API key — required.** It powers the kickstart, suggestions, reports, and summaries.
 - An Anthropic API key — optional, for answering with Claude models.
 
 Keys are entered in the app's Settings, kept in your browser, and sent with each request. They are never stored on the server, so a self-hosted instance needs no model API keys of its own.
 
-## Run it locally
+## Self-host on your own machine
 
-**You need:** Docker Desktop (or Docker Engine + Compose v2), and a Google Cloud account to create OAuth credentials. The app will not start without Google OAuth configured — sign-in is the only way in.
+The quickest way to run your own private copy: one command, no Google account, no configuration.
+
+**You need:** Docker Desktop (or Docker Engine + Compose v2).
+
+```bash
+git clone https://github.com/Sage-Future/Talleyrand.git && cd Talleyrand
+docker compose -f docker-compose.selfhost.yml up -d --build
+```
+
+Then open [http://localhost:3000](http://localhost:3000), click **Open workspace**, and add your OpenAI API key in Settings. The first build takes a few minutes; after that it starts in seconds.
+
+What this gives you, and what it deliberately does not:
+
+- **Local only.** The single port is bound to `127.0.0.1`, so nothing is reachable from other machines on your network. MongoDB and the backend are not published at all; the frontend container proxies the API on the same origin.
+- **No sign-in.** The backend runs with `AUTH_MODE=local`: there is one account, and whoever can open the page gets it. That is fine on your own machine and exactly why this setup must not be exposed to the internet. For a shared or public deployment use Google sign-in (below).
+- **Your data stays on your disk**, in two Docker volumes: the database, and a session signing key the backend generates on first start. Model API keys are still entered in the app's Settings and kept in your browser, never on the server.
+
+Options go in a `.env` file next to the compose file, or in the environment:
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `TALLEYRAND_PORT` | `3000` | The port on localhost. No rebuild needed. |
+| `JWT_SECRET_KEY` | generated | Session signing key, at least 32 characters. Set it only if you want to control it yourself. |
+| `LOCAL_USER_EMAIL` | `local@talleyrand.internal` | Every case is stored under this key. Changing it later opens an empty workspace; the old one stays in the database under the old value. |
+
+To stop: `docker compose -f docker-compose.selfhost.yml down`. To wipe all cases and the session key as well: add `-v`. To update: `git pull`, then run the `up -d --build` command again.
+
+To expose it beyond your machine, do not just change the port binding: switch to `AUTH_MODE=google` and follow the deployment guide below, which puts a real sign-in in front of the database.
+
+## Run it locally for development
+
+**You need:** Docker Desktop (or Docker Engine + Compose v2), and a Google Cloud account to create OAuth credentials. This is the hosted service's configuration, with the source bind-mounted and hot reload on both halves. The app will not start without Google OAuth configured unless you set `AUTH_MODE=local` in `backend/.env` (see the self-hosting section above for what that means).
 
 **1. Clone the repository.**
 
@@ -108,7 +139,7 @@ Render does not offer MongoDB. Create a free cluster on [MongoDB Atlas](https://
 | Setting | Value |
 | --- | --- |
 | Root Directory | `backend` |
-| Build Command | `pip install pdm==2.29.0 && pdm install --prod --frozen --no-editable` |
+| Build Command | `pip install "pdm[locked]==2.29.0" && pdm install --prod --frozen-lockfile --no-editable` |
 | Start Command | `pdm run start` |
 
 Setting the root directory is required — without it the build commands run at the repository root and fail.

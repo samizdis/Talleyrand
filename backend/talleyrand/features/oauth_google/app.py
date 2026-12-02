@@ -4,13 +4,13 @@ FastAPI routes for Google OAuth integration.
 
 import logging
 from typing import Annotated
-from urllib import parse as urlparse
 
 from fastapi import APIRouter, Cookie, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, HttpUrl
 
 from talleyrand.core.config import settings
+from talleyrand.features.auth_jwt import service as jwt_service
 from talleyrand.features.oauth_google import service
 from talleyrand.features.oauth_google.service import OAUTH_STATE_EXPIRE_MINUTES
 
@@ -73,12 +73,7 @@ async def callback(
     # Append auth code to redirect URL for frontend to exchange for tokens
     redirect_url = result.redirect_url
     if result.auth_code:
-        parsed = urlparse.urlparse(redirect_url)
-        query = urlparse.parse_qs(parsed.query)
-        query["code"] = [result.auth_code]
-        redirect_url = urlparse.urlunparse(
-            parsed._replace(query=urlparse.urlencode(query, doseq=True))
-        )
+        redirect_url = jwt_service.with_auth_code(redirect_url, result.auth_code)
 
     response = RedirectResponse(url=redirect_url)
 

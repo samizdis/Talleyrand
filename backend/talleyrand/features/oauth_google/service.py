@@ -68,23 +68,6 @@ class CreateAuthUrlResult(BaseModel):
     oauth_state_cookie: str
 
 
-def _get_allowed_redirect_hosts() -> set[str]:
-    """Extract allowed hosts from CORS origins."""
-    allowed_hosts = set()
-    for origin in settings.cors_origins:
-        parsed = urlparse.urlparse(origin)
-        if parsed.hostname:
-            allowed_hosts.add(parsed.hostname)
-    return allowed_hosts
-
-
-def _validate_next_url(next_url: HttpUrl) -> bool:
-    """Validate that next_url is from an allowed origin."""
-    parsed = urlparse.urlparse(str(next_url))
-    allowed_hosts = _get_allowed_redirect_hosts()
-    return parsed.hostname in allowed_hosts
-
-
 def create_auth_url(next_url: HttpUrl) -> CreateAuthUrlResult:
     """
     Generates a Google OAuth 2.0 authorization URL with cookie-based CSRF protection.
@@ -98,7 +81,7 @@ def create_auth_url(next_url: HttpUrl) -> CreateAuthUrlResult:
     Raises:
         ValueError: If next_url is not from an allowed origin.
     """
-    if not _validate_next_url(next_url):
+    if not jwt_service.is_allowed_next_url(next_url):
         raise ValueError(f"Invalid redirect URL: {next_url}")
 
     state_token = secrets.token_urlsafe(32)
