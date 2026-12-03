@@ -90,13 +90,26 @@ docker compose -f docker-compose.selfhost.yml up -d --build
 
 What to know:
 
-- **Each account has its own workspace.** Cases are stored under the username, so renaming an account starts it an empty workspace. People read each other's cases through share links.
+- **Each account has its own workspace.** Cases are stored under the username, so renaming an account starts it an empty workspace. A case is private to its owner until they add someone to it (below) or share it by link.
 - **The username `local` signs in to the workspace `AUTH_MODE=local` was using**, if you left `LOCAL_USER_EMAIL` at its default, so cases made before switching are not stranded.
 - **To change a password or remove someone,** edit `AUTH_USERS` and run `docker compose -f docker-compose.selfhost.yml up -d`. Removing an account ends its sessions straight away. Changing a password does not: a browser already signed in stays signed in, so change `JWT_SECRET_KEY` as well if the old password may have leaked, which signs everyone out.
 - **Guessing is rate-limited:** ten attempts per username every five minutes, after which that username is refused until the window passes.
 - **Serve it over HTTPS.** Passwords and session tokens cross the network in the clear otherwise. The compose file still binds to `127.0.0.1`; put a TLS-terminating reverse proxy on the same machine in front of that port rather than opening the port itself.
 
 The same mode works on a hosted deployment — see "Deploy as one service" below for the shortest route.
+
+### Work on a case together
+
+With more than one account on an instance, a case can have several people on it. Its owner opens the people button in the case header (or on the case in the list), ticks who to work on it with, and the case appears in those people's lists marked "from *owner*".
+
+- **Everyone on a case reads and edits it alike:** asks questions, accepts and declines suggestions, marks highlights, edits the brief, attaches documents.
+- **Changes show up as they happen.** A question someone else asks appears in the tree and its answer streams in for everyone who has the case open. Nothing needs reloading.
+- **Working at the same moment is safe.** A case is still saved whole, but a save that finds someone else got there first is merged with theirs and retried, rather than one of the two being dropped. Where two people change the very same field of the same question, the later one stands; highlights are merged one by one. A question deleted by one person stays deleted, along with anything asked beneath it meanwhile.
+- **The owner keeps what decides who sees the case:** deleting it, sharing it by public link, and choosing who is on it. Anyone else can leave a case from the same people list.
+- **Each person uses their own model API keys,** kept in their own browser. A question is answered with the keys of whoever asked it.
+- **Who has read what is not yet tracked per person:** an answer one person has opened shows as read for everyone on the case.
+
+The people who can be added are the accounts in `AUTH_USERS` (or, with Google sign-in, the addresses on the email whitelist). With `AUTH_MODE=local` there is only one account, and the people button is hidden.
 
 ## Run it locally for development
 

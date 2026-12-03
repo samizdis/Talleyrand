@@ -226,6 +226,25 @@ class GenerationJobManager:
         for channel in self.channels.get(graph_id, ()):
             channel.push(event)
 
+    def announce_case_changed(
+        self, graph_id: str, *, by: str, revision: int | None = None, client_id: str | None = None
+    ) -> None:
+        """
+        Tell everyone who has the case open that its saved state moved on.
+
+        A case is saved whole, so a view that keeps working from an older copy
+        would have its next save refused. Announcing each change lets every
+        open view catch up straight away instead of finding out then — which
+        is what makes two people in one case workable. `client_id` echoes the
+        tab that made the change, so it can tell its own announcement apart;
+        `revision` is absent for changes that do not advance it (a rename, a
+        change of members).
+        """
+        self._broadcast(
+            graph_id,
+            {"type": "case_changed", "revision": revision, "by": by, "clientId": client_id},
+        )
+
     # --- answer jobs ---------------------------------------------------------
 
     async def start_answer_job(

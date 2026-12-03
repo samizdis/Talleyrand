@@ -1,5 +1,6 @@
 import type { components } from '../api/schema';
 import {
+  CLIENT_ID,
   client,
   createJobStreamUrl,
   getVerbosity,
@@ -10,7 +11,7 @@ import { useGraphStructureStore } from '../stores/graphStructureStore';
 import { useNodeContentStore } from '../stores/nodeContentStore';
 import { useResearchStore } from '../stores/researchStore';
 import type { ModelType, ResearchSuggestion, WebSource } from '../types';
-import { queueJobAck, saveNow } from './autosaveSubscriptions';
+import { onRemoteChangesApplied, queueJobAck, saveNow, syncNow } from './autosaveSubscriptions';
 import { researchSuggestionService } from './researchSuggestionService';
 
 // One reconnect attempt per interval while the job stream is down.
@@ -48,6 +49,9 @@ type JobStreamEvent =
       status: 'running' | 'done' | 'error';
       data: string | null;
     }
+  // The saved case moved on: a save (revision set), or a rename or change of
+  // members (revision null). clientId names the tab that did it, if it said.
+  | { type: 'case_changed'; revision: number | null; by: string; clientId: string | null }
   // Sent once per connection, after replayed snapshots and stored terminal
   // states: everything before it is sync, everything after is live.
   | { type: 'synced' }
@@ -72,6 +76,15 @@ class ResearchGenerationService {
   // Bumped on every open/close; async continuations from a previous graph
   // (or a StrictMode-discarded mount) check it and stand down.
   private generation = 0;
+
+  constructor() {
+    // Someone else asked a question in this case (or re-asked one): its
+    // generation was announced before this view knew the question, so the
+    // state was dropped. Attaching again replays it.
+    onRemoteChangesApplied(changes => {
+      if (changes.openQuestionsArrived) this.reattach();
+    });
+  }
 
   /**
    * Connect the job event stream for a freshly loaded graph. The connection
@@ -431,8 +444,33 @@ class ResearchGenerationService {
   private reconnectLater(graphId: string, gen: number): void {
     setTimeout(() => {
       if (gen !== this.generation) return;
-      void this.open(graphId);
+      // The replay covers generation jobs, not saves: whatever anyone else
+      // saved while the stream was down was announced to nobody here.
+      void this.open(graphId).then(() => this.catchUp(graphId));
     }, RECONNECT_DELAY_MS);
+  }
+
+  /**
+   * Attach to the stream afresh without leaving the case: the replay brings
+   * the state of every generation in it, including ones this view missed the
+   * start of. Unlike open(), in-flight work of this view carries on.
+   */
+  private reattach(): void {
+    const graphId = this.graphId;
+    // No socket: a connect is under way or due, and will replay the same.
+    if (!graphId || !this.ws) return;
+    const ws = this.ws;
+    this.ws = null;
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.close();
+    void this.connect(graphId, this.generation);
+  }
+
+  /** Fold in whatever was saved to the case elsewhere. */
+  private catchUp(graphId: string): void {
+    if (this.graphId !== graphId) return;
+    syncNow().catch(err => console.error('Failed to catch up with the case:', err));
   }
 
   private handleEvent(event: JobStreamEvent, live: boolean): void {
@@ -452,6 +490,10 @@ class ResearchGenerationService {
         break;
       case 'delta':
         if (!nodeExists(event.nodeId)) break;
+        // A generation someone else started may reach this view mid-stream.
+        if (!research.jobs[event.nodeId]) {
+          research.setJob(event.nodeId, { status: 'streaming' });
+        }
         research.appendStreamText(event.nodeId, event.data);
         break;
       case 'done':
@@ -493,6 +535,15 @@ class ResearchGenerationService {
           research.setCheatSheetPending(event.nodeId, false);
         }
         break;
+      case 'case_changed': {
+        // This tab's own save, echoed back.
+        if (event.clientId === CLIENT_ID) break;
+        // Already caught up with it (a save of ours was refused meanwhile).
+        const known = useGraphStructureStore.getState().revision;
+        if (event.revision !== null && event.revision <= known) break;
+        if (this.graphId) this.catchUp(this.graphId);
+        break;
+      }
       case 'keepalive':
         break;
     }

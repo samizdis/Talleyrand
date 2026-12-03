@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import type { Document, TextSelection, Highlight, NodeContent, ModelType } from '../types';
-import { DEFAULT_MODEL } from '../config/models';
+import { createDefaultNodeContent } from '../utils/normalizeGraph';
 
 interface NodeContentStore {
   // Node content storage (indexed by nodeId)
@@ -31,21 +31,6 @@ interface NodeContentStore {
   // Model operations
   setNodeModel: (nodeId: string, model: ModelType) => void;
 }
-
-const createDefaultNodeContent = (nodeId: string): NodeContent => {
-  return {
-    id: nodeId,
-    query: '',
-    response: '',
-    selectedModel: DEFAULT_MODEL,
-    documents: [],
-    selectionSuggestions: [],
-    selections: [],
-    highlights: [],
-    sources: [],
-    sourcesFound: 0,
-  };
-};
 
 export const useNodeContentStore = create<NodeContentStore>()(
   devtools(

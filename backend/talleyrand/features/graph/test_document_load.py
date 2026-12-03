@@ -16,6 +16,9 @@ from talleyrand.features.graph.models import GraphDataRepository
 
 OWNER = "user@example.com"
 
+# Reading a case is open to its owner and its members.
+CAN_WORK_IN_IT = {"_id": "graph-1", "$or": [{"userId": OWNER}, {"memberIds": OWNER}]}
+
 # What a projected load hands back: the same case, contents blanked in place.
 STORED = {
     "_id": "graph-1",
@@ -89,7 +92,7 @@ async def test_a_full_load_fetches_the_whole_document():
     result = await repo.get_by_id(OWNER, "graph-1")
 
     assert result is not None
-    assert collection.find_one_calls == [({"_id": "graph-1", "userId": OWNER}, None)]
+    assert collection.find_one_calls == [(CAN_WORK_IN_IT, None)]
     assert collection.pipelines == []
 
 
@@ -114,7 +117,7 @@ async def test_a_projected_load_rewrites_only_the_document_lists(documents):
 
     assert collection.find_one_calls == []
     (pipeline,) = collection.pipelines
-    assert pipeline[0] == {"$match": {"_id": "graph-1", "userId": OWNER}}
+    assert pipeline[0] == {"$match": CAN_WORK_IN_IT}
     assert pipeline[1] == {"$limit": 1}
     # Nothing but the two document lists is touched, so every other field —
     # present or added later — survives without being named here.
@@ -149,7 +152,7 @@ async def test_exists_asks_for_the_id_alone():
     repo, collection = _repo({"_id": "graph-1"})
 
     assert await repo.exists(OWNER, "graph-1") is True
-    assert collection.find_one_calls == [({"_id": "graph-1", "userId": OWNER}, {"_id": 1})]
+    assert collection.find_one_calls == [(CAN_WORK_IN_IT, {"_id": 1})]
 
     repo, _ = _repo(None)
     assert await repo.exists(OWNER, "graph-1") is False

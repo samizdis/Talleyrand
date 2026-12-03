@@ -5,6 +5,7 @@ import { useResearchStore } from '../../stores/researchStore';
 import { useUIStateStore } from '../../stores/uiStateStore';
 import { buildQuestionTree } from '../../utils/questionTree';
 import { BriefEditor } from './BriefEditor';
+import { CasePeopleButton } from './CasePeopleButton';
 import { FrontierRow } from './FrontierRow';
 import { ReportModal } from './ReportModal';
 import { iconTooltip } from '../ui/TooltipLayer';
@@ -160,6 +161,7 @@ export const FrontierPanel: FC = () => {
             </svg>
           </span>
         )}
+        <CasePeopleButton />
         <button
           onClick={() => setShowReport(true)}
           disabled={!hasAnswers}

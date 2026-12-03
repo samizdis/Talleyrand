@@ -13,10 +13,18 @@ from talleyrand.features.rate_limit.service import per_user_rate_limit
 router = APIRouter(prefix="/graph", tags=["graph"])
 
 
+# The accounts a case can be worked on with. Declared before /{graph_id} so
+# that "people" is not taken for a case id.
+router.add_api_route("/people", gr.list_people, methods=["GET"])
 router.add_api_route("/{graph_id}", gr.save, methods=["PUT"])
 router.add_api_route("/{graph_id}", gr.get, methods=["GET"])
 router.add_api_route("/{graph_id}", gr.delete, methods=["DELETE"])
 router.add_api_route("/{graph_id}/rename", gr.rename, methods=["PATCH"])
+# Working on a case with other people: the owner sets the members, a member
+# may leave.
+router.add_api_route("/{graph_id}/members", gr.get_members, methods=["GET"])
+router.add_api_route("/{graph_id}/members", gr.set_members, methods=["PUT"])
+router.add_api_route("/{graph_id}/members/me", gr.leave, methods=["DELETE"])
 router.add_api_route("/", gr.get_all_metadata, methods=["GET"])
 router.add_api_route("/", gr.create_new, methods=["POST"])
 # Creating a case from a file is its own endpoint, not a save of one: a save

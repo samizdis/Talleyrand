@@ -48,6 +48,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/graph/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List People
+         * @description Everyone with an account on this instance, the caller included.
+         */
+        get: operations["list_people_graph_people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/graph/{graph_id}": {
         parameters: {
             query?: never;
@@ -80,7 +100,8 @@ export interface paths {
         post?: never;
         /**
          * Delete
-         * @description Delete graph by ID, along with its generation jobs.
+         * @description Delete graph by ID, along with its generation jobs. The owner's call only:
+         *     for a member the case reads as not found, and they leave it instead.
          */
         delete: operations["delete_graph__graph_id__delete"];
         options?: never;
@@ -106,6 +127,56 @@ export interface paths {
          * @description Rename a graph by ID.
          */
         patch: operations["rename_graph__graph_id__rename_patch"];
+        trace?: never;
+    };
+    "/graph/{graph_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Members
+         * @description Who a case belongs to and who works in it; for any of those people.
+         */
+        get: operations["get_members_graph__graph_id__members_get"];
+        /**
+         * Set Members
+         * @description Choose who the owner works on a case with. Replaces the whole list.
+         *
+         *     Only people with an account on this instance can be added, so a typo
+         *     cannot hand a case to an identity someone might later sign in as. A
+         *     member already on the case is kept even if their account has since been
+         *     removed from the configuration — dropping them is the owner's decision,
+         *     not a side effect of adding someone else.
+         */
+        put: operations["set_members_graph__graph_id__members_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/graph/{graph_id}/members/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Leave
+         * @description Stop being a member of someone else's case. The case itself is untouched.
+         */
+        delete: operations["leave_graph__graph_id__members_me_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/graph/": {
@@ -554,6 +625,16 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * CaseMembersDTO
+         * @description Who a case belongs to and who its owner works on it with.
+         */
+        CaseMembersDTO: {
+            /** Ownerid */
+            ownerId: string;
+            /** Memberids */
+            memberIds: string[];
+        };
+        /**
          * ContextSizeRequestDTO
          * @description Request body for counting the prompt the next question would send.
          */
@@ -983,6 +1064,16 @@ export interface components {
             id: string;
         };
         /**
+         * PersonDTO
+         * @description Someone with an account on this instance: their identity and a name to show.
+         */
+        PersonDTO: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * ReadEventDTO
          * @description A first-read event: the user has read the answer of the given node.
          */
@@ -1136,6 +1227,14 @@ export interface components {
             prefix?: string | null;
             /** Suffix */
             suffix?: string | null;
+        };
+        /**
+         * SetCaseMembersDTO
+         * @description The complete list of members a case should have from now on.
+         */
+        SetCaseMembersDTO: {
+            /** Memberids */
+            memberIds: string[];
         };
         /**
          * StreamTicketDTO
@@ -1335,6 +1434,26 @@ export interface operations {
             };
         };
     };
+    list_people_graph_people_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonDTO"][];
+                };
+            };
+        };
+    };
     get_graph__graph_id__get: {
         parameters: {
             query?: never;
@@ -1369,7 +1488,9 @@ export interface operations {
     save_graph__graph_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-client-id"?: string | null;
+            };
             path: {
                 graph_id: string;
             };
@@ -1435,7 +1556,9 @@ export interface operations {
     rename_graph__graph_id__rename_patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-client-id"?: string | null;
+            };
             path: {
                 graph_id: string;
             };
@@ -1446,6 +1569,103 @@ export interface operations {
                 "application/json": components["schemas"]["RenameGraphDTO"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_members_graph__graph_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                graph_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseMembersDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_members_graph__graph_id__members_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                graph_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCaseMembersDTO"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseMembersDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    leave_graph__graph_id__members_me_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                graph_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

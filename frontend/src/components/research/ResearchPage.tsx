@@ -20,7 +20,8 @@ import { useUIStateStore } from '../../stores/uiStateStore';
 import { FrontierPanel } from './FrontierPanel';
 import { ThreadPane, clearThreadScrollPositions } from './ThreadPane';
 
-/** Floating notice shown after a save conflict forced a reload of the case. */
+/** Floating notice shown when changes made elsewhere could not be merged in
+ * and the case was reloaded instead (the fallback; merging is the norm). */
 const StaleCaseNotice: FC<{ onDismiss: () => void }> = ({ onDismiss }) => {
   useEffect(() => {
     const timer = setTimeout(onDismiss, 8000);
@@ -30,9 +31,7 @@ const StaleCaseNotice: FC<{ onDismiss: () => void }> = ({ onDismiss }) => {
   return (
     <div className="fixed left-1/2 top-4 z-50 -translate-x-1/2">
       <div className="flex items-center gap-3 rounded-full border border-stone-300 bg-white py-2 pl-4 pr-2 font-serif text-sm text-stone-700 shadow-lg">
-        <span>
-          This case was edited in another tab or window — reloaded to show the latest version.
-        </span>
+        <span>This case was changed somewhere else — reloaded to show the latest version.</span>
         <button
           onClick={onDismiss}
           aria-label="Dismiss"

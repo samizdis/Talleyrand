@@ -112,10 +112,13 @@ async def test_stale_revision_on_existing_case_is_a_conflict():
         await repo.save("user@example.com", "graph-1", _graph(revision=3))
 
     assert collection.inserted is None
-    # The existence probe is scoped to the owner: an id owned by another user
-    # must not read as "your case moved on".
+    # The existence probe is scoped to the people in the case: an id they
+    # have no part in must not read as "your case moved on".
     (existence_filter,) = collection.find_one_calls
-    assert existence_filter == {"_id": "graph-1", "userId": "user@example.com"}
+    assert existence_filter == {
+        "_id": "graph-1",
+        "$or": [{"userId": "user@example.com"}, {"memberIds": "user@example.com"}],
+    }
 
 
 @pytest.mark.asyncio

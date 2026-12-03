@@ -59,6 +59,17 @@ export interface GraphMetadata {
   shared: boolean;
   /** Names of the case files a share link hands out along with the case. */
   documentNames: string[];
+  /** Whose case it is: the listing holds the user's own cases and the ones
+   * they were added to. */
+  ownerId: string;
+  /** The people the owner works on the case with. */
+  memberIds: string[];
+}
+
+/** Someone with an account on this instance. */
+export interface Person {
+  id: string;
+  name: string;
 }
 
 export type DeclineReason = 'know_this' | 'too_basic' | 'off_topic' | 'unclear';
@@ -95,6 +106,10 @@ export interface GraphData {
   // Optimistic-concurrency token: the server returns it on load and every save
   // must echo it back; a mismatch (409) means another window saved first.
   revision: number;
+  // Whose case it is and who they work on it with. Read-only here: the server
+  // sends both on load and ignores them on save (members have their own endpoint).
+  ownerId?: string | null;
+  memberIds?: string[];
   nodes: GraphNode[];
   edges: Edge[];
   // Content data (Map needs to be converted to array for JSON)

@@ -129,6 +129,12 @@ class GraphDocument(BaseModel):
     created_at: datetime | None = None
     shared: bool = False
 
+    # The people the owner works on this case with. A member reads and edits
+    # the case like its owner; deleting it, opening it by public link and
+    # choosing the members stay the owner's. Holds the same identity user_id
+    # does. Absent on cases from before membership, which have none.
+    member_ids: list[str] = []
+
     # Optimistic-concurrency token: incremented on every accepted save. A save
     # carries the revision it was built on and only lands if the stored case
     # still has it (documents predating the field count as revision 0).
@@ -146,7 +152,9 @@ def _storable_fields(graph_data: GraphDocument) -> tuple[dict[str, Any], str, in
     """The document body a whole-case write stores, plus its name and revision.
 
     Strips what such a write must never carry: userId and createdAt belong to
-    the case's creation, and shared is the share endpoints' to set. The name
+    the case's creation, shared is the share endpoints' to set and memberIds
+    the member endpoints' — a member's save must not be able to change who
+    else is in the case, and an ordinary save must not empty the list. The name
     is owned by the rename endpoint (auto-naming uses it too), so a
     whole-case save can't revert a rename that landed after its snapshot — it
     is applied only where the case is created. The size guard runs here,
@@ -157,6 +165,7 @@ def _storable_fields(graph_data: GraphDocument) -> tuple[dict[str, Any], str, in
     data_dict.pop("userId", None)  # Don't update userId (set on creation only)
     data_dict.pop("createdAt", None)  # Don't update createdAt (set on creation only)
     data_dict.pop("shared", None)  # Don't update shared (managed by share endpoints only)
+    data_dict.pop("memberIds", None)  # Don't update members (managed by member endpoints only)
     name = data_dict.pop("name")
     revision = data_dict.pop("revision")
 
@@ -164,8 +173,25 @@ def _storable_fields(graph_data: GraphDocument) -> tuple[dict[str, Any], str, in
     return data_dict, name, revision
 
 
+def _accessible(user_id: str, graph_id: str) -> dict[str, Any]:
+    """Match the case if the user may work in it: its owner or one of its members."""
+    return {"_id": graph_id, "$or": [{"userId": user_id}, {"memberIds": user_id}]}
+
+
+def _owned(user_id: str, graph_id: str) -> dict[str, Any]:
+    """Match the case only for its owner."""
+    return {"_id": graph_id, "userId": user_id}
+
+
 class GraphDataRepository:
-    """Repository for graph data operations."""
+    """Repository for graph data operations.
+
+    Every query is scoped to a user, in one of two ways. Reading a case and
+    working in it (saving, renaming, running generations) is open to its
+    owner and its members. What decides who can see the case at all —
+    deleting it, sharing it by public link, choosing its members — is the
+    owner's alone. A case the user has no part in reads as absent either way.
+    """
 
     def __init__(self, db: AsyncDatabase[Any]) -> None:
         self.db = db
@@ -173,13 +199,13 @@ class GraphDataRepository:
     async def get_by_id(
         self, user_id: str, graph_id: str, *, documents: DocumentLoad = "full"
     ) -> tuple[str, GraphDocument] | None:
-        """Get graph data by ID for a specific user. Returns (graph_id, graph_data) tuple.
+        """Get a case its owner or a member asks for. Returns (graph_id, graph_data) tuple.
 
         `documents` says how much of the attached documents comes back (see
         DocumentLoad): anything but "full" hands back a case whose document
         contents are blank, for readers that never look at them.
         """
-        query = {"_id": graph_id, "userId": user_id}
+        query = _accessible(user_id, graph_id)
         if documents == "full":
             data: dict[str, Any] | None = await self.db["graph_data"].find_one(query)
         else:
@@ -204,15 +230,13 @@ class GraphDataRepository:
         return (graph_id, GraphDocument(**data))
 
     async def exists(self, user_id: str, graph_id: str) -> bool:
-        """Whether the user owns a case with this id, without loading it.
+        """Whether the user may work in a case with this id, without loading it.
 
         A case is one document with its attachments inside, so fetching it
         just to see that it is there costs megabytes per call — and the job
         endpoints and every stream connection ask exactly that.
         """
-        found = await self.db["graph_data"].find_one(
-            {"_id": graph_id, "userId": user_id}, {"_id": 1}
-        )
+        found = await self.db["graph_data"].find_one(_accessible(user_id, graph_id), {"_id": 1})
         return found is not None
 
     async def get_questions_and_answers(
@@ -225,7 +249,7 @@ class GraphDataRepository:
         Returns None if the user has no such case.
         """
         data = await self.db["graph_data"].find_one(
-            {"_id": graph_id, "userId": user_id},
+            _accessible(user_id, graph_id),
             {
                 "nodeContents": {
                     "$map": {
@@ -247,9 +271,12 @@ class GraphDataRepository:
         ]
 
     async def get_all_metadata(self, user_id: str) -> list[dict[str, Any]]:
-        """Get metadata for all user graphs (lightweight listing). Returns sorted by createdAt descending."""
+        """Metadata for every case the user owns or is a member of (lightweight listing).
+
+        Sorted by createdAt descending.
+        """
         pipeline = [
-            {"$match": {"userId": user_id}},
+            {"$match": {"$or": [{"userId": user_id}, {"memberIds": user_id}]}},
             {"$sort": {"createdAt": -1}},
             {
                 "$project": {
@@ -259,6 +286,8 @@ class GraphDataRepository:
                     "nodeCount": {"$size": "$nodes"},
                     "edgeCount": {"$size": "$edges"},
                     "shared": {"$ifNull": ["$shared", False]},
+                    "ownerId": "$userId",
+                    "memberIds": {"$ifNull": ["$memberIds", []]},
                     # Names only: the listing tells the owner which files would
                     # travel with a share link, never the file contents.
                     "documentNames": {
@@ -331,7 +360,7 @@ class GraphDataRepository:
         # field as 0).
         revision_matches: Any = {"$in": [0, None]} if expected_revision == 0 else expected_revision
         updated = await self.db["graph_data"].find_one_and_update(
-            {"_id": graph_id, "userId": user_id, "revision": revision_matches},
+            {**_accessible(user_id, graph_id), "revision": revision_matches},
             {"$set": data_dict, "$inc": {"revision": 1}},
             # Only the new revision is read back. Without the projection the
             # whole case — every document — would come back to be decoded and
@@ -343,11 +372,10 @@ class GraphDataRepository:
             return int(updated["revision"])
 
         # No match: either a concurrent writer moved the revision on, or the
-        # case is gone. Scoped to the user like every other query here — an id
-        # owned by someone else must read as gone, not as "your case moved on".
-        existing = await self.db["graph_data"].find_one(
-            {"_id": graph_id, "userId": user_id}, {"_id": 1}
-        )
+        # case is gone. Scoped to the user like every other query here — a case
+        # they have no part in (or were removed from) must read as gone, not as
+        # "your case moved on".
+        existing = await self.db["graph_data"].find_one(_accessible(user_id, graph_id), {"_id": 1})
         if existing is None:
             raise GraphNotFoundError()
         raise GraphConflictError()
@@ -362,7 +390,7 @@ class GraphDataRepository:
 
         data_dict, name, revision = _storable_fields(graph_data)
         await self.db["graph_data"].find_one_and_update(
-            {"_id": graph_id, "userId": user_id},
+            _owned(user_id, graph_id),
             {
                 "$setOnInsert": {
                     "_id": graph_id,
@@ -376,17 +404,40 @@ class GraphDataRepository:
         )
 
     async def delete(self, user_id: str, graph_id: str) -> bool:
-        """Delete a graph by ID for a specific user."""
-        result = await self.db["graph_data"].delete_one({"_id": graph_id, "userId": user_id})
+        """Delete a case. The owner's call only."""
+        result = await self.db["graph_data"].delete_one(_owned(user_id, graph_id))
         return result.deleted_count > 0
 
     async def rename(self, user_id: str, graph_id: str, new_name: str) -> bool:
-        """Rename a graph by ID for a specific user."""
+        """Rename a case; open to its owner and its members."""
         result = await self.db["graph_data"].update_one(
-            {"_id": graph_id, "userId": user_id},
+            _accessible(user_id, graph_id),
             {"$set": {"name": new_name}},
         )
-        return result.modified_count > 0
+        return result.matched_count > 0
+
+    async def get_people(self, user_id: str, graph_id: str) -> tuple[str, list[str]] | None:
+        """The case's owner and members, for anyone who is one of them."""
+        found = await self.db["graph_data"].find_one(
+            _accessible(user_id, graph_id), {"userId": 1, "memberIds": 1}
+        )
+        if found is None:
+            return None
+        return found["userId"], found.get("memberIds") or []
+
+    async def set_members(self, owner_id: str, graph_id: str, member_ids: list[str]) -> bool:
+        """Replace the case's members. The owner's call only; False if not theirs."""
+        result = await self.db["graph_data"].update_one(
+            _owned(owner_id, graph_id), {"$set": {"memberIds": member_ids}}
+        )
+        return result.matched_count > 0
+
+    async def remove_member(self, member_id: str, graph_id: str) -> bool:
+        """Take a member out of a case — how a member leaves. False if not a member."""
+        result = await self.db["graph_data"].update_one(
+            {"_id": graph_id, "memberIds": member_id}, {"$pull": {"memberIds": member_id}}
+        )
+        return result.matched_count > 0
 
     async def get_shared_by_id(self, graph_id: str) -> tuple[str, GraphDocument] | None:
         """Get graph data by ID only if it is shared. No user scope."""
@@ -399,9 +450,9 @@ class GraphDataRepository:
         return (graph_id, GraphDocument(**data))
 
     async def set_shared(self, user_id: str, graph_id: str, *, shared: bool) -> bool:
-        """Toggle the shared flag on a graph. Returns True if the graph was found and updated."""
+        """Toggle the public link on a case. The owner's call only; False if not theirs."""
         result = await self.db["graph_data"].update_one(
-            {"_id": graph_id, "userId": user_id},
+            _owned(user_id, graph_id),
             {"$set": {"shared": shared}},
         )
         return result.matched_count > 0

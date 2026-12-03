@@ -95,6 +95,20 @@ const apiKeyMiddleware: Middleware = {
   },
 };
 
+/**
+ * Names this tab to the server. A case two people have open announces each
+ * save to everyone watching it, and the tab that made the save needs to tell
+ * its own announcement from somebody else's.
+ */
+export const CLIENT_ID = crypto.randomUUID();
+
+const clientIdMiddleware: Middleware = {
+  async onRequest({ request }) {
+    request.headers.set('X-Client-Id', CLIENT_ID);
+    return request;
+  },
+};
+
 const bearerTokenMiddleware: Middleware = {
   async onRequest({ request }) {
     const token = getAccessToken();
@@ -151,6 +165,7 @@ const client = createClient<paths>({
   baseUrl: BACKEND_CONFIG.BACKEND_HTTP_URL,
 });
 client.use(apiKeyMiddleware);
+client.use(clientIdMiddleware);
 client.use(bearerTokenMiddleware);
 client.use(authMiddleware);
 

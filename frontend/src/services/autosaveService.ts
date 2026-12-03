@@ -1,16 +1,17 @@
 import { client } from '../client';
-import type { GraphData, GraphMetadata } from '../types';
+import type { GraphData, GraphMetadata, Person } from '../types';
 import type { CaseFileData } from '../utils/fileOperations';
 import { toGraphPayload } from '../utils/graphPayload';
 
-/** The server refused the save because another window saved a newer revision
- * of this case first; the local state is stale and must be reloaded. The
+/** The server refused the save because someone saved a newer revision of this
+ * case first. Normally the two are merged and the save retried without anyone
+ * noticing; this only reaches the user when that did not work out. The
  * message is user-facing: it surfaces as the reason when an action that
- * requires a save (asking a question, regenerating) fails in a stale tab. */
+ * requires a save (asking a question, regenerating) fails. */
 export class SaveConflictError extends Error {
   constructor() {
     super(
-      'This case was edited in another tab or window, so this view is out of date. ' +
+      'This case was changed somewhere else and this view could not catch up. ' +
         'Reloading the latest version — try again after it loads.'
     );
   }
@@ -119,6 +120,52 @@ export async function loadGraphById(graphId: string): Promise<GraphData> {
   }
 
   return data as GraphData;
+}
+
+/** The case as the server holds it now, or null if it is not there for this
+ * person any more (deleted, or they are no longer one of its members). */
+export async function fetchGraphIfPresent(graphId: string): Promise<GraphData | null> {
+  const { data, error, response } = await client.GET('/graph/{graph_id}', {
+    params: { path: { graph_id: graphId } },
+  });
+
+  if (response.status === 404) return null;
+  if (error || !data || typeof data !== 'object') {
+    throw new Error('Failed to load graph from backend');
+  }
+  return data as GraphData;
+}
+
+export async function listPeople(): Promise<Person[]> {
+  const { data, error } = await client.GET('/graph/people', {});
+  if (error || !Array.isArray(data)) {
+    throw new Error('Failed to load the people on this instance');
+  }
+  return data as Person[];
+}
+
+/** Choose who a case is worked on with (the owner's call). Returns the members as stored. */
+export async function setCaseMembers(graphId: string, memberIds: string[]): Promise<string[]> {
+  const { data, error } = await client.PUT('/graph/{graph_id}/members', {
+    params: { path: { graph_id: graphId } },
+    body: { memberIds },
+  });
+  if (error || !data) {
+    const detail = (error as { detail?: unknown } | undefined)?.detail;
+    throw new Error(typeof detail === 'string' ? detail : 'Failed to update who is on the case');
+  }
+  return (data as { memberIds: string[] }).memberIds;
+}
+
+/** Stop being a member of someone else's case. */
+export async function leaveCase(graphId: string): Promise<void> {
+  const { error, response } = await client.DELETE('/graph/{graph_id}/members/me', {
+    params: { path: { graph_id: graphId } },
+  });
+  // Already not a member: nothing left to leave.
+  if (error && response.status !== 404) {
+    throw new Error('Failed to leave the case');
+  }
 }
 
 export async function deleteGraph(graphId: string): Promise<void> {

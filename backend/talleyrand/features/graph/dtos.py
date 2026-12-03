@@ -239,6 +239,18 @@ class SaveGraphDataDTO(SaveGraphDataNoIdDTO):
     id: UUID
 
 
+class CaseDTO(SaveGraphDataDTO):
+    """A case as it is read: what a save carries, plus who is on it.
+
+    The people are deliberately not part of the save shape. A save cannot
+    change them — members are set through /graph/{id}/members — so there is
+    nothing for a save to say about them.
+    """
+
+    owner_id: str
+    member_ids: list[str] = []
+
+
 def get_save_graph_data_dto(
     graph_id: Annotated[UUID, Path()],
     body: Annotated[SaveGraphDataNoIdDTO, Body()],
@@ -265,6 +277,30 @@ class GraphMetadataDTO(BaseSchema):
     # the names of the files that a share link hands out with it.
     shared: bool
     document_names: list[str]
+    # Whose case it is, and who they work on it with. The listing covers the
+    # caller's own cases and the ones they are a member of.
+    owner_id: str
+    member_ids: list[str] = []
+
+
+class PersonDTO(BaseSchema):
+    """Someone with an account on this instance: their identity and a name to show."""
+
+    id: str
+    name: str
+
+
+class CaseMembersDTO(BaseSchema):
+    """Who a case belongs to and who its owner works on it with."""
+
+    owner_id: str
+    member_ids: list[str]
+
+
+class SetCaseMembersDTO(BaseSchema):
+    """The complete list of members a case should have from now on."""
+
+    member_ids: list[str]
 
 
 class SharedGraphViewDTO(BaseSchema):

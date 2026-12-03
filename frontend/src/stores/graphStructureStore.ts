@@ -1,12 +1,16 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import type { Edge, GraphData, NodeContent } from '../types';
-import { resolveModelId } from '../config/models';
+import { normalizeGraph } from '../utils/normalizeGraph';
 import { useNodeContentStore } from './nodeContentStore';
 import { useUIStateStore } from './uiStateStore';
 import { useResearchStore } from './researchStore';
 import * as autosaveService from '../services/autosaveService';
-import { flushAutosave, cancelPendingAutosave } from '../services/autosaveSubscriptions';
+import {
+  flushAutosave,
+  cancelPendingAutosave,
+  setSyncBase,
+} from '../services/autosaveSubscriptions';
 
 export function generateEdgeId(): string {
   return crypto.randomUUID();
@@ -25,6 +29,11 @@ interface GraphStructureStore {
   // Server revision this graph state is built on; echoed on every save so a
   // stale window can never overwrite a newer save (the server answers 409).
   revision: number;
+  // Whose case this is and who they work on it with (identities, as the
+  // server stores them). Read from the server; changed through the members
+  // endpoint, never by a save.
+  ownerId: string | null;
+  memberIds: string[];
 
   nodes: GraphNode[];
   edges: Edge[];
@@ -48,6 +57,7 @@ interface GraphStructureStore {
   setId: (value: string) => void;
   setName: (value: string | null) => void;
   setRevision: (value: number) => void;
+  setPeople: (ownerId: string | null, memberIds: string[]) => void;
 
   deleteNodeWithCleanup: (nodeId: string) => void;
 
@@ -65,6 +75,8 @@ export const useGraphStructureStore = create<GraphStructureStore>()(
       id: crypto.randomUUID(),
       name: null,
       revision: 0,
+      ownerId: null,
+      memberIds: [],
 
       nodes: [],
       edges: [],
@@ -140,6 +152,8 @@ export const useGraphStructureStore = create<GraphStructureStore>()(
             id: crypto.randomUUID(),
             name: null,
             revision: 0,
+            ownerId: null,
+            memberIds: [],
             nodes: [],
             edges: [],
           },
@@ -157,6 +171,9 @@ export const useGraphStructureStore = create<GraphStructureStore>()(
       },
       setRevision: (value: number) => {
         set({ revision: value }, false, 'setRevision');
+      },
+      setPeople: (ownerId: string | null, memberIds: string[]) => {
+        set({ ownerId, memberIds }, false, 'setPeople');
       },
 
       deleteNodeWithCleanup: (nodeId: string) => {
@@ -205,6 +222,8 @@ export const useGraphStructureStore = create<GraphStructureStore>()(
           id: get().id,
           name: get().name,
           revision: get().revision,
+          ownerId: get().ownerId,
+          memberIds: get().memberIds,
           nodes: get().nodes,
           edges: get().edges,
           // Content data
@@ -218,8 +237,9 @@ export const useGraphStructureStore = create<GraphStructureStore>()(
         };
       },
 
-      loadGraph: (data: GraphData) => {
+      loadGraph: (raw: GraphData) => {
         const contentStore = useNodeContentStore.getState();
+        const data = normalizeGraph(raw);
 
         // Flush any pending autosave for the previous graph, then clear state
         flushAutosave();
@@ -230,37 +250,29 @@ export const useGraphStructureStore = create<GraphStructureStore>()(
         // Load structure directly
         get().setId(data.id);
         get().setName(data.name);
-        // ?? 0: file exports from before revisions existed load as a new case
-        get().setRevision(data.revision ?? 0);
+        get().setRevision(data.revision);
+        get().setPeople(data.ownerId ?? null, data.memberIds ?? []);
         get().setNodes(data.nodes);
         get().setEdges(data.edges);
 
-        if (data.nodeContents) {
-          data.nodeContents.forEach((content: NodeContent) => {
-            // An answered question records the model that wrote its answer and
-            // keeps it, retired or not. An unanswered one only carries a request,
-            // so a retired model there is pointed at its replacement — the model
-            // the backend will actually run — instead of misnaming the answer.
-            contentStore.setNodeContent(content.id, {
-              ...content,
-              selectedModel: content.response
-                ? content.selectedModel
-                : resolveModelId(content.selectedModel),
-            });
-          });
-        }
+        data.nodeContents.forEach((content: NodeContent) => {
+          contentStore.setNodeContent(content.id, content);
+        });
 
-        // Restore the research slice (defaults normalize legacy file exports)
+        // Restore the research slice
         useResearchStore.getState().loadPersisted({
-          brief: data.brief ?? '',
-          caseDocuments: data.caseDocuments ?? [],
-          suggestions: data.suggestions ?? [],
-          declinedQuestions: data.declinedQuestions ?? [],
-          readHistory: data.readHistory ?? [],
+          brief: data.brief,
+          caseDocuments: data.caseDocuments,
+          suggestions: data.suggestions,
+          declinedQuestions: data.declinedQuestions,
+          readHistory: data.readHistory,
         });
 
         // Cancel autosave triggers from intermediate state changes above
         cancelPendingAutosave();
+        // What just landed is what the server holds: the point every later
+        // change, here or by someone else, is measured from.
+        setSyncBase(get().getGraph());
       },
 
       /** Drop the open case from the stores without saving it — for a case
@@ -269,6 +281,7 @@ export const useGraphStructureStore = create<GraphStructureStore>()(
        * hand the server a case it has already deleted. */
       closeGraph: () => {
         cancelPendingAutosave();
+        setSyncBase(null);
         get().clearGraph();
         useNodeContentStore.getState().clearAllContent();
         const research = useResearchStore.getState();

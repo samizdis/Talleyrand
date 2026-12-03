@@ -5,15 +5,20 @@ Graph API router.
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import Depends, HTTPException, Response, status
+from fastapi import Depends, Header, HTTPException, Response, status
 from pydantic_core import to_json
 
 from talleyrand.features.auth_jwt import router as auth_app
+from talleyrand.features.graph import people
 from talleyrand.features.graph.dtos import (
+    CaseDTO,
+    CaseMembersDTO,
     GraphMetadataDTO,
     ImportGraphDTO,
+    PersonDTO,
     RenameGraphDTO,
     SaveGraphDataDTO,
+    SetCaseMembersDTO,
     get_save_graph_data_dto,
 )
 from talleyrand.features.graph.models import (
@@ -55,6 +60,7 @@ async def save(
     repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
     job_repo: Annotated[GenerationJobRepository, Depends(get_job_repo)],
     user: Annotated[User, Depends(auth_app.require_auth)],
+    x_client_id: Annotated[str | None, Header(max_length=64)] = None,
 ):
     """
     Save the autosaved working graph for the current user.
@@ -108,6 +114,9 @@ async def save(
 
     manager.cancel_jobs(reconciled.jobs_to_cancel)
     await job_repo.delete_many(reconciled.records_to_delete)
+    manager.announce_case_changed(
+        graph_id, by=user.email, revision=new_revision, client_id=x_client_id
+    )
     return {"id": graph_id, "revision": new_revision}
 
 
@@ -137,7 +146,7 @@ async def get(
         records,
         manager.live_job_ids(),
     )
-    formatted_data = SaveGraphDataDTO(id=graph_id, **graph_data.model_dump())
+    formatted_data = CaseDTO(id=graph_id, owner_id=graph_data.user_id, **graph_data.model_dump())
     # acked_job_ids is request-only (client -> server on PUT); keep it off reads.
     # Serialized straight to bytes: a full-context case is megabytes, and the
     # default path would build the JSON text and its encoding as two more
@@ -171,7 +180,8 @@ async def delete(
     user: Annotated[User, Depends(auth_app.require_auth)],
 ):
     """
-    Delete graph by ID, along with its generation jobs.
+    Delete graph by ID, along with its generation jobs. The owner's call only:
+    for a member the case reads as not found, and they leave it instead.
     """
     deleted = await repo.delete(user.email, graph_id)
 
@@ -234,6 +244,7 @@ async def rename(
     payload: RenameGraphDTO,
     repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
     user: Annotated[User, Depends(auth_app.require_auth)],
+    x_client_id: Annotated[str | None, Header(max_length=64)] = None,
 ):
     """
     Rename a graph by ID.
@@ -243,4 +254,72 @@ async def rename(
     if not renamed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
+    manager.announce_case_changed(graph_id, by=user.email, client_id=x_client_id)
     return {"success": True, "id": graph_id, "name": payload.name}
+
+
+async def list_people(
+    user: Annotated[User, Depends(auth_app.require_auth)],
+) -> list[PersonDTO]:
+    """Everyone with an account on this instance, the caller included."""
+    return people.list_people()
+
+
+async def get_members(
+    graph_id: str,
+    repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
+    user: Annotated[User, Depends(auth_app.require_auth)],
+) -> CaseMembersDTO:
+    """Who a case belongs to and who works in it; for any of those people."""
+    found = await repo.get_people(user.email, graph_id)
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    owner_id, member_ids = found
+    return CaseMembersDTO(owner_id=owner_id, member_ids=member_ids)
+
+
+async def set_members(
+    graph_id: str,
+    payload: SetCaseMembersDTO,
+    repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
+    user: Annotated[User, Depends(auth_app.require_auth)],
+) -> CaseMembersDTO:
+    """
+    Choose who the owner works on a case with. Replaces the whole list.
+
+    Only people with an account on this instance can be added, so a typo
+    cannot hand a case to an identity someone might later sign in as. A
+    member already on the case is kept even if their account has since been
+    removed from the configuration — dropping them is the owner's decision,
+    not a side effect of adding someone else.
+    """
+    found = await repo.get_people(user.email, graph_id)
+    if found is None or found[0] != user.email:
+        # A member asking reads the same as a stranger: only the owner chooses.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    _, current = found
+
+    wanted = [member for member in dict.fromkeys(payload.member_ids) if member != user.email]
+    unknown = sorted(set(wanted) - people.known_person_ids() - set(current))
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No account here for: {', '.join(unknown)}.",
+        )
+
+    if not await repo.set_members(user.email, graph_id, wanted):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    manager.announce_case_changed(graph_id, by=user.email)
+    return CaseMembersDTO(owner_id=user.email, member_ids=wanted)
+
+
+async def leave(
+    graph_id: str,
+    repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
+    user: Annotated[User, Depends(auth_app.require_auth)],
+):
+    """Stop being a member of someone else's case. The case itself is untouched."""
+    if not await repo.remove_member(user.email, graph_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    manager.announce_case_changed(graph_id, by=user.email)
+    return {"success": True, "id": graph_id}

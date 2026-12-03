@@ -8,6 +8,10 @@ import { useGraphStructureStore } from '../stores/graphStructureStore';
 import { GRAPH_AUTO_NAMED_EVENT, cancelPendingAutosave } from '../services/autosaveSubscriptions';
 import { iconTooltip } from './ui/TooltipLayer';
 import { ShareCaseModal } from './ShareCaseModal';
+import { CasePeopleModal } from './CasePeopleModal';
+import { useAuth } from '../contexts/AuthContext';
+import { AUTH_MODE } from '../config/constants';
+import { displayName, listNames } from '../utils/people';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -35,7 +39,13 @@ const SidebarComponent: FC<SidebarProps> = ({
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   // The case awaiting the owner's go-ahead to go public.
   const [pendingShare, setPendingShare] = useState<GraphMetadata | null>(null);
+  // The case whose list of people is open.
+  const [peopleOf, setPeopleOf] = useState<GraphMetadata | null>(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const meId = user?.email ?? null;
+  // A single-account instance has nobody to work with.
+  const canWorkWithOthers = AUTH_MODE !== 'local' && meId !== null;
 
   useEffect(() => {
     if (isOpen) {
@@ -167,6 +177,24 @@ const SidebarComponent: FC<SidebarProps> = ({
       console.error('Failed to import case:', err);
       const message = err instanceof Error ? err.message : 'Unknown error';
       alert(`Failed to import case: ${message}`);
+    }
+  };
+
+  const handleMembersChanged = (graphId: string, memberIds: string[]) => {
+    setGraphs(prev => prev.map(g => (g.id === graphId ? { ...g, memberIds } : g)));
+    if (graphId === currentGraphId) {
+      const structure = useGraphStructureStore.getState();
+      structure.setPeople(structure.ownerId, memberIds);
+    }
+  };
+
+  // The user took themselves off someone else's case: it is no longer theirs
+  // to see, so it leaves the list — and the screen, if it was open.
+  const handleLeftCase = (graphId: string) => {
+    setGraphs(prev => prev.filter(g => g.id !== graphId));
+    if (graphId === currentGraphId) {
+      useGraphStructureStore.getState().closeGraph();
+      navigate('/research');
     }
   };
 
@@ -308,6 +336,18 @@ const SidebarComponent: FC<SidebarProps> = ({
                         </h3>
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-400">
                           {graph.createdAt && <span>{formatDate(graph.createdAt)}</span>}
+                          {/* Someone else can read and change this case */}
+                          {meId !== null && graph.ownerId !== meId ? (
+                            <span className="truncate text-orange-700">
+                              from {displayName(graph.ownerId)}
+                            </span>
+                          ) : (
+                            graph.memberIds.length > 0 && (
+                              <span className="truncate text-orange-700">
+                                with {listNames(graph.memberIds.map(id => displayName(id)))}
+                              </span>
+                            )
+                          )}
                           {/* A public case says so at rest, not only on hover */}
                           {graph.shared && (
                             <span
@@ -340,7 +380,35 @@ const SidebarComponent: FC<SidebarProps> = ({
                       {/* Action buttons shown on hover */}
                       {hoveredGraphId === graph.id && (
                         <div className="ml-2 flex gap-0.5">
-                          {shareFeedback === graph.id ? (
+                          {canWorkWithOthers && (
+                            <button
+                              onClick={e => {
+                                e.stopPropagation();
+                                setPeopleOf(graph);
+                              }}
+                              className="rounded p-1 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-stone-700"
+                              {...iconTooltip(
+                                graph.ownerId === meId ? 'Work on it with someone' : 'People'
+                              )}
+                            >
+                              <svg
+                                className="h-3.5 w-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M17 20h5v-2a4 4 0 00-5.3-3.8M17 20H7m10 0v-2c0-.7-.1-1.3-.4-1.8M7 20H2v-2a4 4 0 015.3-3.8M7 20v-2c0-.7.1-1.3.4-1.8m0 0a5 5 0 019.2 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+                                />
+                              </svg>
+                            </button>
+                          )}
+                          {/* The public link is the owner's to hand out */}
+                          {meId !== null && graph.ownerId !== meId ? null : shareFeedback ===
+                            graph.id ? (
                             <span className="whitespace-nowrap p-1 text-[11px] font-medium text-orange-700">
                               Link copied
                             </span>
@@ -428,27 +496,30 @@ const SidebarComponent: FC<SidebarProps> = ({
                               />
                             </svg>
                           </button>
-                          <button
-                            onClick={e =>
-                              handleDeleteGraph(graph.id, graph.name || 'Untitled case', e)
-                            }
-                            className="rounded p-1 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-rose-600"
-                            {...iconTooltip('Delete')}
-                          >
-                            <svg
-                              className="h-3.5 w-3.5"
-                              fill="none"
-                              stroke="currentColor"
-                              viewBox="0 0 24 24"
+                          {/* Deleting is the owner's; a member leaves instead (People) */}
+                          {(meId === null || graph.ownerId === meId) && (
+                            <button
+                              onClick={e =>
+                                handleDeleteGraph(graph.id, graph.name || 'Untitled case', e)
+                              }
+                              className="rounded p-1 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-rose-600"
+                              {...iconTooltip('Delete')}
                             >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                              />
-                            </svg>
-                          </button>
+                              <svg
+                                className="h-3.5 w-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                                />
+                              </svg>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -531,6 +602,19 @@ const SidebarComponent: FC<SidebarProps> = ({
             />
           </svg>
         </button>
+      )}
+
+      {peopleOf && meId !== null && (
+        <CasePeopleModal
+          caseId={peopleOf.id}
+          caseName={peopleOf.name || 'Untitled case'}
+          ownerId={peopleOf.ownerId}
+          memberIds={peopleOf.memberIds}
+          meId={meId}
+          onMembersChanged={memberIds => handleMembersChanged(peopleOf.id, memberIds)}
+          onLeft={() => handleLeftCase(peopleOf.id)}
+          onClose={() => setPeopleOf(null)}
+        />
       )}
 
       {pendingShare && (

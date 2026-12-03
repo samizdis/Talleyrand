@@ -5,13 +5,17 @@ import { useResearchStore, type ResearchPersistedState } from '../stores/researc
 import { useUIStateStore } from '../stores/uiStateStore';
 import * as autosaveService from './autosaveService';
 import { generateGraphName } from './autoNamingService';
+import { applyGraphInPlace, type AppliedChanges } from './caseSync';
+import { mergeGraph, sameContents } from '../utils/mergeGraph';
+import { normalizeGraph } from '../utils/normalizeGraph';
 
 // Event emitted when a graph is auto-named, so UI can refresh
 export const GRAPH_AUTO_NAMED_EVENT = 'graph-auto-named';
 
-// Event emitted when a save is rejected because another window saved a newer
-// revision (detail: the graph id). The page owning the case reloads it —
+// Event emitted when this view could not be reconciled with a newer revision
+// saved elsewhere (detail: the graph id). The page owning the case reloads it —
 // including re-attaching the generation stream — which this module can't do.
+// A last resort: normally the two are merged in place (see pullRemote).
 export const CASE_SAVE_CONFLICT_EVENT = 'case-save-conflict';
 
 // Event emitted when a save is refused because the case no longer exists
@@ -87,8 +91,155 @@ function takeAcksFor(graphId: string): string[] {
   return [...pendingAckIds];
 }
 
-/** Snapshot the stores and PUT the graph. Skips silently while a load is in progress. */
+// --- Working in a case with someone else -------------------------------------
+//
+// A case is saved whole, so two people (or two tabs) in one case each hold a
+// copy the other moves past. `syncBase` is the last state this view and the
+// server agreed on: what was loaded, what the last save stored, or what was
+// last fetched. Measured against it, "what changed here" and "what changed
+// there" can be told apart and folded together (utils/mergeGraph) instead of
+// one side's work being dropped.
+
+let syncBase: GraphData | null = null;
+
+/** Set when a case lands in the stores, cleared when it leaves them. */
+export function setSyncBase(graph: GraphData | null): void {
+  syncBase = graph;
+}
+
+// True while changes from the server are being written into the stores. They
+// are not local edits: the subscriptions below must not schedule a save for them.
+let applyingRemote = false;
+
+type RemoteChangesListener = (changes: AppliedChanges) => void;
+const remoteChangesListeners = new Set<RemoteChangesListener>();
+
+/** Be told whenever someone else's changes have been applied to the open case. */
+export function onRemoteChangesApplied(listener: RemoteChangesListener): void {
+  remoteChangesListeners.add(listener);
+}
+
+// How many times one save re-merges and retries before giving up and
+// reloading. Each retry only loses to yet another save landing in between.
+const MAX_REBASES = 4;
+
+/**
+ * Fetch the case as the server holds it now and fold it into this view,
+ * keeping what was changed here. Returns false when there was nothing to fold
+ * into: the case is gone, another case is open by now, or this view has no
+ * base to measure from. Runs only inside the save queue, so it never
+ * interleaves with a PUT.
+ */
+async function pullRemote(graphId: string): Promise<boolean> {
+  const fetched = await autosaveService.fetchGraphIfPresent(graphId);
+  const structureStore = useGraphStructureStore.getState();
+  if (structureStore.id !== graphId || useUIStateStore.getState().isLoadingGraph) return false;
+  if (fetched === null) {
+    // Deleted, or this person is no longer one of its members: either way
+    // there is nothing left here to work in.
+    cancelPendingAutosave();
+    window.dispatchEvent(new CustomEvent(CASE_DELETED_EVENT, { detail: graphId }));
+    return false;
+  }
+  if (!syncBase || syncBase.id !== graphId) return false;
+
+  const remote = normalizeGraph(fetched);
+  const merged = mergeGraph(syncBase, structureStore.getGraph(), remote);
+
+  let changes: AppliedChanges;
+  applyingRemote = true;
+  try {
+    changes = applyGraphInPlace(merged);
+  } finally {
+    applyingRemote = false;
+  }
+  syncBase = remote;
+
+  // If everything here is already on the server, a save still waiting on the
+  // debounce has nothing to carry — and sending it would only make everyone
+  // else fetch the case again.
+  if (debounceTimer && takeAcksFor(graphId).length === 0 && sameContents(merged, remote)) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+
+  if (changes.renamed) {
+    window.dispatchEvent(new CustomEvent(GRAPH_AUTO_NAMED_EVENT));
+  }
+  remoteChangesListeners.forEach(listener => listener(changes));
+  return true;
+}
+
+/** Snapshot the stores and PUT the graph, merging with whatever landed first. */
+async function pushLocal(): Promise<void> {
+  for (let rebases = 0; ; rebases++) {
+    const structureStore = useGraphStructureStore.getState();
+    const graphData = structureStore.getGraph();
+    const acks = takeAcksFor(graphData.id);
+    let saved: { id: string; revision: number } | undefined;
+    try {
+      saved = await autosaveService.saveToBackend(graphData, acks);
+    } catch (error) {
+      if (error instanceof autosaveService.SaveConflictError) {
+        // Someone saved first. Fold their changes in and send the result.
+        if (rebases < MAX_REBASES) {
+          let rebased = false;
+          try {
+            rebased = await pullRemote(graphData.id);
+          } catch (pullError) {
+            console.error('Failed to catch up with the latest version of the case:', pullError);
+          }
+          if (rebased) continue;
+        }
+        // Could not reconcile — fall back to reloading the latest revision.
+        // Only do so if this case is still the open one (pullRemote may have
+        // found it deleted and closed it already).
+        if (useGraphStructureStore.getState().id === graphData.id && syncBase !== null) {
+          cancelPendingAutosave();
+          window.dispatchEvent(new CustomEvent(CASE_SAVE_CONFLICT_EVENT, { detail: graphData.id }));
+        }
+      }
+      if (error instanceof autosaveService.CaseDeletedError) {
+        // Nothing to reconcile and nothing to retry: the case is gone and the
+        // server will never take this snapshot. Drop the pending debounce and
+        // let the page close the case out from under this orphaned state.
+        cancelPendingAutosave();
+        window.dispatchEvent(new CustomEvent(CASE_DELETED_EVENT, { detail: graphData.id }));
+      }
+      throw error;
+    }
+    if (!saved) {
+      // saveNow()'s contract is "resolved means persisted" — generation starts
+      // depend on it, so a failed PUT must reject, not resolve. Rejections the
+      // server explains (409 conflict, 413 too large) already threw above with
+      // their own user-facing message; this covers the rest.
+      throw new Error('Failed to save the case.');
+    }
+    // Adopt the server's revision so the next save builds on this one; guarded
+    // because the user may have switched cases while the PUT was in flight.
+    const structureStoreNow = useGraphStructureStore.getState();
+    if (structureStoreNow.id === graphData.id) {
+      structureStoreNow.setRevision(saved.revision);
+      syncBase = { ...graphData, revision: saved.revision };
+    }
+    acks.forEach(id => pendingAckIds.delete(id));
+    void maybeAutoNameGraph(graphData);
+    return;
+  }
+}
+
+// What the next run of the queue is for: sending this view's state, catching
+// up with the server's, or both. Read (and cleared) when a run starts.
+let saveWanted = false;
+let syncWanted = false;
+
+/** One run of the queue. Skips silently while a load is in progress. */
 async function executeSave(): Promise<void> {
+  const wantSave = saveWanted;
+  const wantSync = syncWanted;
+  saveWanted = false;
+  syncWanted = false;
+
   const uiState = useUIStateStore.getState();
   const structureStore = useGraphStructureStore.getState();
 
@@ -102,44 +253,14 @@ async function executeSave(): Promise<void> {
     return;
   }
 
-  const graphData = structureStore.getGraph();
-  const acks = takeAcksFor(graphData.id);
-  let saved: { id: string; revision: number } | undefined;
-  try {
-    saved = await autosaveService.saveToBackend(graphData, acks);
-  } catch (error) {
-    if (error instanceof autosaveService.SaveConflictError) {
-      // This snapshot is stale by definition — drop the pending debounce and
-      // let the page reload the latest revision. A save already queued behind
-      // this one may still fire once with the same stale revision; the server
-      // rejects it the same way, so it only re-raises this event.
-      cancelPendingAutosave();
-      window.dispatchEvent(new CustomEvent(CASE_SAVE_CONFLICT_EVENT, { detail: graphData.id }));
-    }
-    if (error instanceof autosaveService.CaseDeletedError) {
-      // Nothing to reconcile and nothing to retry: the case is gone and the
-      // server will never take this snapshot. Drop the pending debounce and
-      // let the page close the case out from under this orphaned state.
-      cancelPendingAutosave();
-      window.dispatchEvent(new CustomEvent(CASE_DELETED_EVENT, { detail: graphData.id }));
-    }
-    throw error;
+  if (wantSync) {
+    // Catching up never sends anything by itself: whatever was changed here
+    // is still due to be saved by the edit that scheduled it.
+    await pullRemote(structureStore.id);
   }
-  if (!saved) {
-    // saveNow()'s contract is "resolved means persisted" — generation starts
-    // depend on it, so a failed PUT must reject, not resolve. Rejections the
-    // server explains (409 conflict, 413 too large) already threw above with
-    // their own user-facing message; this covers the rest.
-    throw new Error('Failed to save the case.');
+  if (wantSave) {
+    await pushLocal();
   }
-  // Adopt the server's revision so the next save builds on this one; guarded
-  // because the user may have switched cases while the PUT was in flight.
-  const structureStoreNow = useGraphStructureStore.getState();
-  if (structureStoreNow.id === graphData.id) {
-    structureStoreNow.setRevision(saved.revision);
-  }
-  acks.forEach(id => pendingAckIds.delete(id));
-  void maybeAutoNameGraph(graphData);
 }
 
 // Saves are single-flight and coalesced: at most one PUT on the wire, at most
@@ -168,6 +289,20 @@ function startSave(): Promise<void> {
 }
 
 export function saveNow(): Promise<void> {
+  saveWanted = true;
+  return enqueue();
+}
+
+/**
+ * Catch up with what the server holds: someone else saved the open case.
+ * Goes through the same queue as saves, so the two never overlap.
+ */
+export function syncNow(): Promise<void> {
+  syncWanted = true;
+  return enqueue();
+}
+
+function enqueue(): Promise<void> {
   if (!runningSave) {
     return startSave();
   }
@@ -241,7 +376,7 @@ export function initAutosaveSubscriptions() {
     if (state.nodes !== prevNodes || state.edges !== prevEdges) {
       prevNodes = state.nodes;
       prevEdges = state.edges;
-      debouncedAutosave();
+      if (!applyingRemote) debouncedAutosave();
     }
   });
 
@@ -249,7 +384,7 @@ export function initAutosaveSubscriptions() {
   useNodeContentStore.subscribe(state => {
     if (state.nodeContents !== prevNodeContents) {
       prevNodeContents = state.nodeContents;
-      debouncedAutosave();
+      if (!applyingRemote) debouncedAutosave();
     }
   });
 
@@ -272,7 +407,7 @@ export function initAutosaveSubscriptions() {
       state.readHistory !== prevResearch.readHistory
     ) {
       prevResearch = pickResearchPersisted(state);
-      debouncedAutosave();
+      if (!applyingRemote) debouncedAutosave();
     }
   });
 
