@@ -178,6 +178,14 @@ interface ResearchStore extends ResearchPersistedState {
   askQuestion: (nodeId: string) => void;
   toggleResolved: (nodeId: string) => void;
   toggleLoved: (nodeId: string) => void;
+  // Flags: "have a look at this one", from one person on the case to another.
+  flagQuestion: (nodeId: string, to: string, note: string) => void;
+  setFlagDone: (nodeId: string, flagId: string, done: boolean) => void;
+  removeFlag: (nodeId: string, flagId: string) => void;
+  // Who has this case open right now (identities), as the server reports it.
+  // Runtime only; written by researchGenerationService.
+  presentIds: string[];
+  setPresentIds: (ids: string[]) => void;
   deleteQuestion: (nodeId: string) => void;
   // Cancel an in-flight first answer, remove its question, and return the
   // question's text/documents to the composer (Esc-abort).
@@ -246,6 +254,56 @@ export const useResearchStore = create<ResearchStore>()(
       cheatSheetPending: {},
       restoredDraft: null,
       suggestionJobs: {},
+      presentIds: [],
+
+      setPresentIds: (ids: string[]) => {
+        set({ presentIds: ids }, false, 'setPresentIds');
+      },
+
+      flagQuestion: (nodeId: string, to: string, note: string) => {
+        const by = getCurrentUserId();
+        if (!by) return;
+        const contentStore = useNodeContentStore.getState();
+        const content = contentStore.getNodeContent(nodeId);
+        contentStore.setNodeContent(nodeId, {
+          flags: [
+            ...(content.flags ?? []),
+            {
+              id: crypto.randomUUID(),
+              to,
+              by,
+              note: note.trim(),
+              createdAt: new Date().toISOString(),
+              doneAt: null,
+              doneBy: null,
+            },
+          ],
+        });
+      },
+
+      setFlagDone: (nodeId: string, flagId: string, done: boolean) => {
+        const contentStore = useNodeContentStore.getState();
+        const content = contentStore.getNodeContent(nodeId);
+        contentStore.setNodeContent(nodeId, {
+          flags: (content.flags ?? []).map(flag =>
+            flag.id === flagId
+              ? {
+                  ...flag,
+                  doneAt: done ? new Date().toISOString() : null,
+                  doneBy: done ? getCurrentUserId() : null,
+                }
+              : flag
+          ),
+        });
+      },
+
+      removeFlag: (nodeId: string, flagId: string) => {
+        const contentStore = useNodeContentStore.getState();
+        const content = contentStore.getNodeContent(nodeId);
+        contentStore.setNodeContent(nodeId, {
+          flags: (content.flags ?? []).filter(flag => flag.id !== flagId),
+        });
+      },
 
       setHoveredRefNodeId: (nodeId: string | null) => {
         set({ hoveredRefNodeId: nodeId }, false, 'setHoveredRefNodeId');
@@ -293,6 +351,7 @@ export const useResearchStore = create<ResearchStore>()(
             cheatSheetPending: {},
             restoredDraft: null,
             suggestionJobs: {},
+            presentIds: [],
           }),
           false,
           'loadPersisted'

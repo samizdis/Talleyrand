@@ -1,5 +1,5 @@
 import { client } from '../client';
-import type { GraphData, GraphMetadata, Person } from '../types';
+import type { FlaggedQuestion, GraphData, GraphMetadata, Person } from '../types';
 import type { CaseFileData } from '../utils/fileOperations';
 import { toGraphPayload } from '../utils/graphPayload';
 
@@ -142,6 +142,15 @@ export async function listPeople(): Promise<Person[]> {
     throw new Error('Failed to load the people on this instance');
   }
   return data as Person[];
+}
+
+/** Open flags other people have raised for the signed-in person, across their cases. */
+export async function listFlagsForMe(): Promise<FlaggedQuestion[]> {
+  const { data, error } = await client.GET('/graph/flags', {});
+  if (error || !Array.isArray(data)) {
+    throw new Error('Failed to load flags');
+  }
+  return data as FlaggedQuestion[];
 }
 
 /** Choose who a case is worked on with (the owner's call). Returns the members as stored. */

@@ -3,6 +3,8 @@ import { researchGenerationService } from '../../services/researchGenerationServ
 import { useNodeContentStore } from '../../stores/nodeContentStore';
 import { askedByMe, readByMe, useResearchStore } from '../../stores/researchStore';
 import { displayName } from '../../utils/people';
+import { getCurrentUserId } from '../../services/identity';
+import { FlagIcon } from './QuestionFlags';
 import { QuestionStateIcon, useQuestionState } from '../ui/QuestionStateIcon';
 import { TreeGuides } from './TreeGuides';
 import { iconTooltip } from '../ui/TooltipLayer';
@@ -21,6 +23,13 @@ const FrontierRowComponent: FC<FrontierRowProps> = ({ nodeId, depth, ancestors }
   // On a shared case, whose question this is — shown for other people's.
   const askedBy = useNodeContentStore(s => s.nodeContents[nodeId]?.askedBy ?? null);
   const askedBySomeoneElse = !askedByMe(askedBy);
+  // An open flag on this question: 'mine' when it is waiting on this person.
+  const flagState = useNodeContentStore(s => {
+    const open = (s.nodeContents[nodeId]?.flags ?? []).filter(flag => !flag.doneAt);
+    if (open.length === 0) return null;
+    const me = getCurrentUserId();
+    return open.some(flag => flag.to === me) ? 'mine' : 'other';
+  });
   const isCursor = useResearchStore(s => s.cursorNodeId === nodeId);
   const isRefHovered = useResearchStore(s => s.hoveredRefNodeId === nodeId);
   // Pending suggestions filed under this question, shown as cards in the thread.
@@ -83,6 +92,23 @@ const FrontierRowComponent: FC<FrontierRowProps> = ({ nodeId, depth, ancestors }
       >
         {query || '(empty question)'}
       </span>
+
+      {/* Flagged: orange when it is waiting on this person */}
+      {flagState && (
+        <span
+          className={`flex-shrink-0 ${
+            flagState === 'mine'
+              ? 'text-orange-500'
+              : isCursor
+                ? 'text-stone-500'
+                : 'text-stone-400'
+          }`}
+          data-tooltip={flagState === 'mine' ? 'Flagged for you' : 'Flagged'}
+          data-testid={flagState === 'mine' ? 'row-flag-mine' : 'row-flag'}
+        >
+          <FlagIcon className="h-3 w-3" />
+        </span>
+      )}
 
       {/* Someone else's question: their initial, quietly */}
       {askedBySomeoneElse && askedBy && (

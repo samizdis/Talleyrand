@@ -17,8 +17,8 @@ import type { GraphData, NodeContent } from '../types';
  * - a question asked under one that the other side deleted goes with its
  *   parent, the way deleting a question takes its follow-ups with it;
  * - where both sides changed the same field of the same question, the local
- *   value wins — except highlights and quote anchors, which are merged entry
- *   by entry so two people marking the same answer both keep their marks.
+ *   value wins — except highlights, flags and quote anchors, which are merged
+ *   entry by entry so two people marking the same answer both keep their marks.
  *
  * Pure and free of runtime imports: it runs on plain case snapshots.
  */
@@ -116,6 +116,13 @@ function mergeContent(
         (mine ?? []) as NodeContent['highlights'],
         (theirs ?? []) as NodeContent['highlights'],
         highlight => highlight.id
+      );
+    } else if (key === 'flags') {
+      merged[key] = mergeKeyed(
+        (before ?? []) as NodeContent['flags'],
+        (mine ?? []) as NodeContent['flags'],
+        (theirs ?? []) as NodeContent['flags'],
+        flag => flag.id
       );
     } else if (key === 'selections') {
       merged[key] = mergeKeyed(

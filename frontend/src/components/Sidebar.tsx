@@ -12,6 +12,12 @@ import { CasePeopleModal } from './CasePeopleModal';
 import { useAuth } from '../contexts/AuthContext';
 import { AUTH_MODE } from '../config/constants';
 import { displayName, listNames } from '../utils/people';
+import { caseToMarkdown, markdownFilename } from '../utils/markdownExport';
+import { normalizeGraph } from '../utils/normalizeGraph';
+import { questionPath } from '../routes/paths';
+import { useFlagsForMe } from '../hooks/useFlagsForMe';
+import { useInboxStore } from '../stores/inboxStore';
+import { FlagIcon } from './research/QuestionFlags';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -46,10 +52,13 @@ const SidebarComponent: FC<SidebarProps> = ({
   const meId = user?.email ?? null;
   // A single-account instance has nobody to work with.
   const canWorkWithOthers = AUTH_MODE !== 'local' && meId !== null;
+  // What other people have flagged for this person, in any of their cases.
+  const flagsForMe = useFlagsForMe();
 
   useEffect(() => {
     if (isOpen) {
       loadGraphs();
+      void useInboxStore.getState().refresh();
     }
   }, [isOpen]);
 
@@ -162,6 +171,25 @@ const SidebarComponent: FC<SidebarProps> = ({
       console.error('Failed to export graph:', err);
       alert('Failed to export graph. Please try again.');
     }
+  };
+
+  // The case as plain Markdown, for a notes repository: assembled, not
+  // model-written, and identical from one export to the next unless the case
+  // changed (see utils/markdownExport).
+  const handleExportMarkdown = async (graphId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const fullGraph = normalizeGraph(await autosaveService.loadGraphById(graphId));
+      saveToFile(caseToMarkdown(fullGraph), markdownFilename(fullGraph.name), 'text/markdown');
+    } catch (err) {
+      console.error('Failed to export the case as Markdown:', err);
+      alert('Failed to export the case. Please try again.');
+    }
+  };
+
+  const handleOpenFlag = (graphId: string, nodeId: string) => {
+    navigate(questionPath(graphId, nodeId));
+    onClose();
   };
 
   const handleUploadFromFile = async () => {
@@ -301,6 +329,31 @@ const SidebarComponent: FC<SidebarProps> = ({
 
           {/* Case list */}
           <div className="flex-1 overflow-y-auto p-2">
+            {flagsForMe.length > 0 && (
+              <div className="mb-2 rounded-lg border border-orange-200 bg-orange-50/60 p-1.5">
+                <div className="flex items-center gap-1 px-1.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-orange-700">
+                  <FlagIcon className="h-3 w-3" />
+                  Flagged for you
+                </div>
+                {flagsForMe.map(item => (
+                  <button
+                    key={item.flag.id}
+                    onClick={() => handleOpenFlag(item.graphId, item.nodeId)}
+                    className="block w-full rounded-md px-1.5 py-1 text-left transition-colors hover:bg-white"
+                    data-testid="flag-for-me"
+                  >
+                    <div className="truncate font-serif text-[12.5px] leading-snug text-stone-800">
+                      {item.query || '(empty question)'}
+                    </div>
+                    <div className="truncate text-[11px] text-stone-500">
+                      {displayName(item.flag.by)}
+                      {item.flag.note ? ` — ${item.flag.note}` : ''}
+                      <span className="text-stone-400"> · {item.graphName || 'Untitled case'}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
             {isLoading ? (
               <div className="px-4 py-8 text-center font-serif text-xs text-stone-400">
                 Loading…
@@ -480,7 +533,7 @@ const SidebarComponent: FC<SidebarProps> = ({
                           <button
                             onClick={e => handleExportGraph(graph.id, e)}
                             className="rounded p-1 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-stone-700"
-                            {...iconTooltip('Export')}
+                            {...iconTooltip('Export (JSON, re-importable)')}
                           >
                             <svg
                               className="h-3.5 w-3.5"
@@ -493,6 +546,25 @@ const SidebarComponent: FC<SidebarProps> = ({
                                 strokeLinejoin="round"
                                 strokeWidth={2}
                                 d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                              />
+                            </svg>
+                          </button>
+                          <button
+                            onClick={e => handleExportMarkdown(graph.id, e)}
+                            className="rounded p-1 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-stone-700"
+                            {...iconTooltip('Export as Markdown, for your notes')}
+                          >
+                            <svg
+                              className="h-3.5 w-3.5"
+                              fill="none"
+                              stroke="currentColor"
+                              viewBox="0 0 24 24"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
                               />
                             </svg>
                           </button>

@@ -16,6 +16,9 @@ router = APIRouter(prefix="/graph", tags=["graph"])
 # The accounts a case can be worked on with. Declared before /{graph_id} so
 # that "people" is not taken for a case id.
 router.add_api_route("/people", gr.list_people, methods=["GET"])
+# What other people have flagged for the caller, across their cases. Before
+# /{graph_id} for the same reason.
+router.add_api_route("/flags", gr.list_flags_for_me, methods=["GET"])
 router.add_api_route("/{graph_id}", gr.save, methods=["PUT"])
 router.add_api_route("/{graph_id}", gr.get, methods=["GET"])
 router.add_api_route("/{graph_id}", gr.delete, methods=["DELETE"])

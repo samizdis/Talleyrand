@@ -416,6 +416,57 @@ class GraphDataRepository:
         )
         return result.matched_count > 0
 
+    async def get_flagged_questions(self, user_id: str) -> list[dict[str, Any]]:
+        """
+        The questions carrying flags, across every case the user can work in
+        that has an open flag addressed to them.
+
+        Returns one entry per case — its id, name and the flagged questions
+        (id, query, flags) — and leaves picking out the user's own open flags
+        to the caller: the match guarantees there is at least one. Only the
+        flagged questions' ids, wording and flags leave the database.
+        """
+        pipeline: list[dict[str, Any]] = [
+            {
+                "$match": {
+                    "$or": [{"userId": user_id}, {"memberIds": user_id}],
+                    # doneAt: None matches a flag stored with null as well as
+                    # one stored without the field.
+                    "nodeContents.flags": {"$elemMatch": {"to": user_id, "doneAt": None}},
+                }
+            },
+            {"$sort": {"createdAt": -1}},
+            {
+                "$project": {
+                    "name": 1,
+                    "questions": {
+                        "$map": {
+                            "input": {
+                                "$filter": {
+                                    "input": "$nodeContents",
+                                    "as": "content",
+                                    "cond": {
+                                        "$gt": [
+                                            {"$size": {"$ifNull": ["$$content.flags", []]}},
+                                            0,
+                                        ]
+                                    },
+                                }
+                            },
+                            "as": "content",
+                            "in": {
+                                "id": "$$content.id",
+                                "query": "$$content.query",
+                                "flags": "$$content.flags",
+                            },
+                        }
+                    },
+                }
+            },
+        ]
+        cursor = await self.db["graph_data"].aggregate(pipeline)
+        return [doc async for doc in cursor]
+
     async def get_people(self, user_id: str, graph_id: str) -> tuple[str, list[str]] | None:
         """The case's owner and members, for anyone who is one of them."""
         found = await self.db["graph_data"].find_one(

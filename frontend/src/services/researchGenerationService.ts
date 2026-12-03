@@ -52,6 +52,8 @@ type JobStreamEvent =
   // The saved case moved on: a save (revision set), or a rename or change of
   // members (revision null). clientId names the tab that did it, if it said.
   | { type: 'case_changed'; revision: number | null; by: string; clientId: string | null }
+  // Who has the case open, sent whenever that changes (and on attach).
+  | { type: 'presence'; people: string[] }
   // Sent once per connection, after replayed snapshots and stored terminal
   // states: everything before it is sync, everything after is live.
   | { type: 'synced' }
@@ -544,6 +546,9 @@ class ResearchGenerationService {
         if (this.graphId) this.catchUp(this.graphId);
         break;
       }
+      case 'presence':
+        research.setPresentIds(event.people);
+        break;
       case 'keepalive':
         break;
     }

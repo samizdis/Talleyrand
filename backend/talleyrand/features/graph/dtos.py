@@ -122,6 +122,23 @@ class WebSourceDTO(BaseSchema):
         return url
 
 
+class FlagDTO(BaseSchema):
+    """
+    A question flagged for someone's attention, on a case several people work
+    in: "have a look at this one". Open until someone marks it done. A note to
+    a person, not a signal — flags never enter a prompt.
+    """
+
+    id: str
+    # Who it is for, and who raised it: the identities cases are stored under.
+    to: str
+    by: str
+    note: str = ""
+    created_at: datetime
+    done_at: datetime | None = None
+    done_by: str | None = None
+
+
 class NodeContentDTO(BaseSchema):
     """
     Data Transfer Object for node content in the graph system.
@@ -162,6 +179,9 @@ class NodeContentDTO(BaseSchema):
 
     # Passages the user marked as insights via the lightbulb in the selection popup
     highlights: list[HighlightDTO] = []
+
+    # Flags raised on this question for the people on the case.
+    flags: list[FlagDTO] = []
 
     # The thread above this question, condensed (features/research/cheat_sheet.py).
     # Generated alongside the answer when the user turns "summarize parents" on;
@@ -306,6 +326,16 @@ class PersonDTO(BaseSchema):
 
     id: str
     name: str
+
+
+class FlaggedQuestionDTO(BaseSchema):
+    """An open flag addressed to the caller, with enough to show and open it."""
+
+    graph_id: str
+    graph_name: str
+    node_id: str
+    query: str
+    flag: FlagDTO
 
 
 class CaseMembersDTO(BaseSchema):

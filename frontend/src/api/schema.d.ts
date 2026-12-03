@@ -68,6 +68,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/graph/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Flags For Me
+         * @description Every open flag addressed to the caller, across the cases they work in:
+         *     what other people have asked them to look at. Newest first.
+         */
+        get: operations["list_flags_for_me_graph_flags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/graph/{graph_id}": {
         parameters: {
             query?: never;
@@ -730,6 +751,49 @@ export interface components {
             target: string;
         };
         /**
+         * FlagDTO
+         * @description A question flagged for someone's attention, on a case several people work
+         *     in: "have a look at this one". Open until someone marks it done. A note to
+         *     a person, not a signal — flags never enter a prompt.
+         */
+        FlagDTO: {
+            /** Id */
+            id: string;
+            /** To */
+            to: string;
+            /** By */
+            by: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Doneat */
+            doneAt?: string | null;
+            /** Doneby */
+            doneBy?: string | null;
+        };
+        /**
+         * FlaggedQuestionDTO
+         * @description An open flag addressed to the caller, with enough to show and open it.
+         */
+        FlaggedQuestionDTO: {
+            /** Graphid */
+            graphId: string;
+            /** Graphname */
+            graphName: string;
+            /** Nodeid */
+            nodeId: string;
+            /** Query */
+            query: string;
+            flag: components["schemas"]["FlagDTO"];
+        };
+        /**
          * GenerateAnswerRequestDTO
          * @description Request body to start (or queue) an answer generation for a question node.
          */
@@ -1047,6 +1111,11 @@ export interface components {
              * @default []
              */
             highlights: components["schemas"]["HighlightDTO"][];
+            /**
+             * Flags
+             * @default []
+             */
+            flags: components["schemas"]["FlagDTO"][];
             /** Cheatsheet */
             cheatSheet?: string | null;
             /**
@@ -1463,6 +1532,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonDTO"][];
+                };
+            };
+        };
+    };
+    list_flags_for_me_graph_flags_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlaggedQuestionDTO"][];
                 };
             };
         };

@@ -364,3 +364,96 @@ def test_a_case_leaving_by_link_or_copy_carries_nobodys_name():
     assert graph.node_contents[0].asked_by is None
     assert graph.node_contents[0].highlights[0].by is None
     assert graph.declined_questions[0].by is None
+
+
+# --- flags ------------------------------------------------------------------
+
+
+class _FlagsRepo:
+    def __init__(self, cases: list[dict[str, Any]]) -> None:
+        self.cases = cases
+        self.asked_for: list[str] = []
+
+    async def get_flagged_questions(self, user_id: str) -> list[dict[str, Any]]:
+        self.asked_for.append(user_id)
+        return self.cases
+
+
+def _flag(flag_id: str, to: str, by: str, created: str, done: str | None = None) -> dict[str, Any]:
+    return {"id": flag_id, "to": to, "by": by, "note": "", "createdAt": created, "doneAt": done}
+
+
+@pytest.mark.asyncio
+async def test_flagged_for_me_lists_my_open_flags_across_cases_newest_first():
+    repo = _FlagsRepo(
+        [
+            {
+                "_id": "case-1",
+                "name": "First case",
+                "questions": [
+                    {
+                        "id": "q1",
+                        "query": "Does it hold?",
+                        "flags": [
+                            _flag("f1", AARON, SAM, "2026-12-01T10:00:00Z"),
+                            # Someone else's, and one of mine already dealt with.
+                            _flag("f2", SAM, AARON, "2026-12-01T11:00:00Z"),
+                            _flag("f3", AARON, SAM, "2026-12-01T12:00:00Z", "2026-12-02T09:00:00Z"),
+                        ],
+                    }
+                ],
+            },
+            {
+                "_id": "case-2",
+                "name": "Second case",
+                "questions": [
+                    {
+                        "id": "q2",
+                        "query": "And then?",
+                        "flags": [_flag("f4", AARON, SAM, "2026-12-03T10:00:00Z")],
+                    }
+                ],
+            },
+        ]
+    )
+
+    flagged = await routes_graph.list_flags_for_me(repo=repo, user=_user(AARON))
+
+    assert repo.asked_for == [AARON]
+    assert [(item.graph_id, item.node_id, item.flag.id) for item in flagged] == [
+        ("case-2", "q2", "f4"),
+        ("case-1", "q1", "f1"),
+    ]
+    assert flagged[0].graph_name == "Second case"
+    assert flagged[0].query == "And then?"
+
+
+@pytest.mark.asyncio
+async def test_the_flag_search_is_scoped_to_cases_the_person_works_in():
+    class _Aggregating(_Collection):
+        def __init__(self) -> None:
+            super().__init__()
+            self.pipelines: list[list[dict[str, Any]]] = []
+
+        async def aggregate(self, pipeline: list[dict[str, Any]]):
+            self.pipelines.append(pipeline)
+
+            async def none():
+                return
+                yield  # pragma: no cover
+
+            return none()
+
+    collection = _Aggregating()
+    repo = GraphDataRepository(db=_DB(collection))
+
+    assert await repo.get_flagged_questions(AARON) == []
+
+    (pipeline,) = collection.pipelines
+    assert pipeline[0]["$match"] == {
+        "$or": [{"userId": AARON}, {"memberIds": AARON}],
+        "nodeContents.flags": {"$elemMatch": {"to": AARON, "doneAt": None}},
+    }
+    # Only the flagged questions' wording and flags are read out — no answers.
+    projected = pipeline[-1]["$project"]["questions"]["$map"]["in"]
+    assert set(projected) == {"id", "query", "flags"}

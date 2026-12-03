@@ -109,7 +109,10 @@ With more than one account on an instance, a case can have several people on it.
 - **Each person uses their own model API keys,** kept in their own browser. A question is answered with the keys of whoever asked it.
 - **Who did what is recorded.** Each question shows who asked it (their initial in the tree, their name above the question), and highlights, hearts and declines remember their author. Questions from before this was recorded show nobody.
 - **Read state is each person's own.** An answer someone else has read still shows as unread for you, so the tree tells you what is new since you last looked. Hearts, highlights and declines, on the other hand, steer the answers and suggestions for the whole case.
-- **Names stay on the case.** A public link, and a copy made from one, carry no account names.
+- **Flag a question for someone.** Under any question, "Flag for *name*" leaves it for that person with an optional note. They see a count on the case-list toggle, a marker on the question in the tree, and a "Flagged for you" list at the top of the case list covering every case they are on. A flag stays open until someone marks it done.
+- **See who is here.** A green dot on the people button means someone else has the case open right now; hover for who.
+- **Names stay on the case.** A public link, and a copy made from one, carry no account names or flags.
+- **Export as Markdown.** Each case in the list has an "Export as Markdown" action next to the JSON export. It writes the case out as a plain document: the brief, every question under its outline number with who asked it, its answer, highlights, flags and cited sources, then the suggestions not taken up and the questions turned down. Nothing in it is model-written, and exporting an unchanged case twice gives an identical file, so it can be committed to a notes repository and diffed.
 
 The people who can be added are the accounts in `AUTH_USERS` (or, with Google sign-in, the addresses on the email whitelist). With `AUTH_MODE=local` there is only one account, and the people button is hidden.
 

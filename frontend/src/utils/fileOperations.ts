@@ -82,8 +82,12 @@ export const parseCaseFile = (json: string): CaseFileData => {
   };
 };
 
-export const saveToFile = (content: string, filename: string): void => {
-  const blob = new Blob([content], { type: 'application/json' });
+export const saveToFile = (
+  content: string,
+  filename: string,
+  type: string = 'application/json'
+): void => {
+  const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

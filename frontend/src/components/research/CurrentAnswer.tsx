@@ -4,6 +4,7 @@ import { modelProvider } from '../../config/models';
 import { useNodeContentStore } from '../../stores/nodeContentStore';
 import { askedByMe, readByMe, useResearchStore } from '../../stores/researchStore';
 import { displayName } from '../../utils/people';
+import { QuestionFlags } from './QuestionFlags';
 import { useUIStateStore } from '../../stores/uiStateStore';
 import { researchGenerationService } from '../../services/researchGenerationService';
 import { ThinkingDots } from '../ui/ThinkingDots';
@@ -105,6 +106,7 @@ export const CurrentAnswer: FC<CurrentAnswerProps> = ({ nodeId, scrollContainerR
           <div className="whitespace-pre-wrap">{query}</div>
         </div>
       </div>
+      <QuestionFlags nodeId={nodeId} />
 
       {/* The answer */}
       {job?.status === 'error' ? (

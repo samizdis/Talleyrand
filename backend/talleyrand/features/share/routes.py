@@ -57,6 +57,8 @@ def _without_names(graph_data: GraphDocument) -> None:
     for content in graph_data.node_contents:
         content.asked_by = None
         content.loved_by = None
+        # Flags are notes between the people on the case, names and all.
+        content.flags = []
         for highlight in content.highlights:
             highlight.by = None
     for declined in graph_data.declined_questions:

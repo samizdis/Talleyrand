@@ -6,6 +6,7 @@ import { useUIStateStore } from '../../stores/uiStateStore';
 import { buildQuestionTree } from '../../utils/questionTree';
 import { BriefEditor } from './BriefEditor';
 import { CasePeopleButton } from './CasePeopleButton';
+import { useFlagsForMe } from '../../hooks/useFlagsForMe';
 import { FrontierRow } from './FrontierRow';
 import { ReportModal } from './ReportModal';
 import { iconTooltip } from '../ui/TooltipLayer';
@@ -96,6 +97,9 @@ export const FrontierPanel: FC = () => {
     Object.values(s.nodeContents).some(content => content.response)
   );
   const [showReport, setShowReport] = useState(false);
+  // Flags waiting on this person, here or in another case: the case list is
+  // where they are listed, so its toggle carries the count.
+  const flagsWaiting = useFlagsForMe().length;
 
   return (
     <div
@@ -116,9 +120,23 @@ export const FrontierPanel: FC = () => {
       <div className="flex h-12 flex-shrink-0 items-center gap-1.5 border-b border-stone-200 pl-2 pr-3">
         <button
           onClick={() => setShowSidebar(!showSidebar)}
-          className="flex-shrink-0 rounded-md p-1.5 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-stone-700"
-          {...iconTooltip(showSidebar ? 'Hide cases' : 'Your cases')}
+          className="relative flex-shrink-0 rounded-md p-1.5 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-stone-700"
+          {...iconTooltip(
+            showSidebar
+              ? 'Hide cases'
+              : flagsWaiting > 0
+                ? `Your cases — ${flagsWaiting} flagged for you`
+                : 'Your cases'
+          )}
         >
+          {flagsWaiting > 0 && (
+            <span
+              className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-orange-500 px-0.5 text-[9px] font-semibold leading-none text-white"
+              data-testid="flags-waiting"
+            >
+              {flagsWaiting}
+            </span>
+          )}
           <svg
             className={`h-4 w-4 transition-transform ${showSidebar ? 'rotate-180' : ''}`}
             fill="none"

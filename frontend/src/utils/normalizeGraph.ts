@@ -11,6 +11,7 @@ export const createDefaultNodeContent = (nodeId: string): NodeContent => ({
   selectionSuggestions: [],
   selections: [],
   highlights: [],
+  flags: [],
   sources: [],
   sourcesFound: 0,
 });

@@ -13,6 +13,8 @@ from talleyrand.features.graph import people
 from talleyrand.features.graph.dtos import (
     CaseDTO,
     CaseMembersDTO,
+    FlagDTO,
+    FlaggedQuestionDTO,
     GraphMetadataDTO,
     ImportGraphDTO,
     PersonDTO,
@@ -265,6 +267,34 @@ async def list_people(
     return people.list_people()
 
 
+async def list_flags_for_me(
+    repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
+    user: Annotated[User, Depends(auth_app.require_auth)],
+) -> list[FlaggedQuestionDTO]:
+    """
+    Every open flag addressed to the caller, across the cases they work in:
+    what other people have asked them to look at. Newest first.
+    """
+    flagged: list[FlaggedQuestionDTO] = []
+    for case in await repo.get_flagged_questions(user.email):
+        for question in case.get("questions", []):
+            for raw in question.get("flags") or []:
+                flag = FlagDTO.model_validate(raw)
+                if flag.to != user.email or flag.done_at is not None:
+                    continue
+                flagged.append(
+                    FlaggedQuestionDTO(
+                        graph_id=str(case["_id"]),
+                        graph_name=case.get("name") or "",
+                        node_id=str(question["id"]),
+                        query=question.get("query") or "",
+                        flag=flag,
+                    )
+                )
+    flagged.sort(key=lambda item: item.flag.created_at, reverse=True)
+    return flagged
+
+
 async def get_members(
     graph_id: str,
     repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
@@ -310,6 +340,9 @@ async def set_members(
     if not await repo.set_members(user.email, graph_id, wanted):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     manager.announce_case_changed(graph_id, by=user.email)
+    # Someone taken off the case must stop receiving it there and then, not
+    # whenever their browser next reconnects.
+    manager.drop_viewers(graph_id, allowed={user.email, *wanted})
     return CaseMembersDTO(owner_id=user.email, member_ids=wanted)
 
 
@@ -322,4 +355,5 @@ async def leave(
     if not await repo.remove_member(user.email, graph_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     manager.announce_case_changed(graph_id, by=user.email)
+    manager.drop_viewers(graph_id, removed={user.email})
     return {"success": True, "id": graph_id}

@@ -106,11 +106,19 @@ class RuntimeJob:
         return "".join(self.chunks)
 
 
+# Pushed to a channel whose viewer may no longer watch the case; the stream
+# handler closes the connection when it reaches it.
+CHANNEL_CLOSED = {"type": "closed"}
+
+
 class JobChannel:
     """One client view of a graph's jobs: an event queue drained by a WS handler."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: str | None = None) -> None:
         self.events: asyncio.Queue[dict] = asyncio.Queue()
+        # Whose view this is: what presence reports, and what lets a view be
+        # closed when its person is taken off the case.
+        self.user_id = user_id
 
     def push(self, event: dict) -> None:
         self.events.put_nowait(event)
@@ -214,6 +222,7 @@ class GenerationJobManager:
             elif job.record.kind == "cheat_sheet":
                 channel.push(_cheat_sheet_event(job.record, "running", None))
         self.channels.setdefault(graph_id, set()).add(channel)
+        self._announce_presence(graph_id)
 
     def detach(self, graph_id: str, channel: JobChannel) -> None:
         graph_channels = self.channels.get(graph_id)
@@ -221,6 +230,41 @@ class GenerationJobManager:
             graph_channels.discard(channel)
             if not graph_channels:
                 del self.channels[graph_id]
+        self._announce_presence(graph_id)
+
+    def _announce_presence(self, graph_id: str) -> None:
+        """Tell every view of a case who has it open right now."""
+        people = sorted(
+            {
+                channel.user_id
+                for channel in self.channels.get(graph_id, ())
+                if channel.user_id is not None
+            }
+        )
+        self._broadcast(graph_id, {"type": "presence", "people": people})
+
+    def drop_viewers(
+        self,
+        graph_id: str,
+        *,
+        allowed: set[str] | None = None,
+        removed: set[str] | None = None,
+    ) -> None:
+        """
+        Close the views of people who may no longer watch a case: everyone
+        outside `allowed`, or everyone in `removed`. A stream is authorised
+        when it opens and then runs for as long as the tab stays open, so
+        without this someone taken off a case would keep receiving its
+        answers as they are written.
+        """
+        for channel in list(self.channels.get(graph_id, ())):
+            if channel.user_id is None:
+                continue
+            gone = (allowed is not None and channel.user_id not in allowed) or (
+                removed is not None and channel.user_id in removed
+            )
+            if gone:
+                channel.push(CHANNEL_CLOSED)
 
     def _broadcast(self, graph_id: str, event: dict) -> None:
         for channel in self.channels.get(graph_id, ()):

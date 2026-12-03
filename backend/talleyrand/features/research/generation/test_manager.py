@@ -397,3 +397,48 @@ async def test_a_second_request_for_the_same_suggestions_joins_the_first(monkeyp
     for job in list(mgr.jobs.values()):
         if job.task is not None:
             job.task.cancel()
+
+
+def _events(channel: JobChannel) -> list[dict]:
+    drained = []
+    while not channel.events.empty():
+        drained.append(channel.events.get_nowait())
+    return drained
+
+
+def test_everyone_with_a_case_open_is_told_who_else_is():
+    mgr = GenerationJobManager()
+    sam, aaron, sams_other_tab = JobChannel("sam"), JobChannel("aaron"), JobChannel("sam")
+
+    mgr.attach("g1", sam)
+    assert _events(sam) == [{"type": "presence", "people": ["sam"]}]
+
+    mgr.attach("g1", aaron)
+    mgr.attach("g1", sams_other_tab)
+    # A person with two tabs open is one person.
+    assert _events(sam)[-1] == {"type": "presence", "people": ["aaron", "sam"]}
+
+    mgr.detach("g1", sams_other_tab)
+    assert _events(aaron)[-1] == {"type": "presence", "people": ["aaron", "sam"]}
+    mgr.detach("g1", sam)
+    assert _events(aaron)[-1] == {"type": "presence", "people": ["aaron"]}
+
+    mgr.detach("g1", aaron)
+    assert "g1" not in mgr.channels
+
+
+def test_someone_taken_off_a_case_has_their_view_closed():
+    mgr = GenerationJobManager()
+    sam, aaron = JobChannel("sam"), JobChannel("aaron")
+    mgr.attach("g1", sam)
+    mgr.attach("g1", aaron)
+    _events(sam), _events(aaron)
+
+    mgr.drop_viewers("g1", allowed={"sam"})
+
+    assert _events(aaron) == [manager_module.CHANNEL_CLOSED]
+    assert _events(sam) == []
+
+    # Leaving names who goes rather than who stays.
+    mgr.drop_viewers("g1", removed={"sam"})
+    assert _events(sam) == [manager_module.CHANNEL_CLOSED]

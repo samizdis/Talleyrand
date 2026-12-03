@@ -46,6 +46,30 @@ export interface Highlight {
   by?: string | null;
 }
 
+// A question flagged for someone's attention, on a case several people work
+// in. Open until someone marks it done. A note between people: it never
+// enters a prompt.
+export interface Flag {
+  id: string;
+  /** Who it is for. */
+  to: string;
+  /** Who raised it. */
+  by: string;
+  note: string;
+  createdAt: string;
+  doneAt?: string | null;
+  doneBy?: string | null;
+}
+
+/** An open flag addressed to the signed-in person, in any of their cases. */
+export interface FlaggedQuestion {
+  graphId: string;
+  graphName: string;
+  nodeId: string;
+  query: string;
+  flag: Flag;
+}
+
 export interface PopupPosition {
   x: number;
   y: number;
@@ -169,6 +193,9 @@ export interface NodeContent {
 
   // Passages the user marked as insights via the lightbulb in the selection popup
   highlights: Highlight[];
+
+  // Flags raised on this question for the people on the case
+  flags: Flag[];
 
   // The thread above this question, condensed into a cheat sheet by the
   // backend when "summarize parents" is on. Derived material: it stands in for

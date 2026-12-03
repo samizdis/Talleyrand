@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { AUTH_MODE } from '../../config/constants';
 import { useAuth } from '../../contexts/AuthContext';
 import { useGraphStructureStore } from '../../stores/graphStructureStore';
+import { useResearchStore } from '../../stores/researchStore';
 import { displayName, listNames } from '../../utils/people';
 import { CasePeopleModal } from '../CasePeopleModal';
 
@@ -18,6 +19,7 @@ export const CasePeopleButton: FC = () => {
   const caseName = useGraphStructureStore(s => s.name);
   const ownerId = useGraphStructureStore(s => s.ownerId);
   const memberIds = useGraphStructureStore(s => s.memberIds);
+  const presentIds = useResearchStore(s => s.presentIds);
   const [open, setOpen] = useState(false);
 
   // A single-account instance has nobody to work with.
@@ -26,6 +28,8 @@ export const CasePeopleButton: FC = () => {
   const meId = user.email;
   const others = [ownerId, ...memberIds].filter(id => id !== meId).map(id => displayName(id));
   const isShared = others.length > 0;
+  // Who else has it open this minute.
+  const here = presentIds.filter(id => id !== meId).map(id => displayName(id));
 
   return (
     <>
@@ -34,12 +38,21 @@ export const CasePeopleButton: FC = () => {
         className={`flex flex-shrink-0 items-center gap-1 rounded-md px-1.5 py-1 font-serif text-[13px] transition-colors hover:bg-stone-200/60 ${
           isShared ? 'text-orange-700 hover:text-orange-800' : 'text-stone-400 hover:text-stone-700'
         }`}
+        data-testid="case-people"
         data-tooltip={
-          isShared
-            ? `You and ${listNames(others)} are working on this case`
-            : 'Work on this case with someone'
+          here.length > 0
+            ? `${listNames(here)} ${here.length === 1 ? 'is' : 'are'} here now`
+            : isShared
+              ? `You and ${listNames(others)} are working on this case`
+              : 'Work on this case with someone'
         }
       >
+        {here.length > 0 && (
+          <span
+            className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-emerald-500"
+            data-testid="presence-dot"
+          />
+        )}
         <svg className="icon-optical h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
             strokeLinecap="round"

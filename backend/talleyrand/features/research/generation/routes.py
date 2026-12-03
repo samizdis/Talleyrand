@@ -26,6 +26,7 @@ from talleyrand.features.research.generation.dtos import (
     to_job_dto,
 )
 from talleyrand.features.research.generation.manager import (
+    CHANNEL_CLOSED,
     AnswerParams,
     CheatSheetParams,
     JobChannel,
@@ -191,7 +192,7 @@ async def stream(websocket: WebSocket):
         return
 
     await websocket.accept()
-    channel = JobChannel()
+    channel = JobChannel(user_id=user.email)
     manager.attach(graph_id, channel)
 
     # Terminal/interrupted records replay after the snapshots, in the same
@@ -213,6 +214,11 @@ async def stream(websocket: WebSocket):
             except TimeoutError:
                 await websocket.send_json({"type": "keepalive"})
                 continue
+            if event is CHANNEL_CLOSED:
+                # This person was taken off the case: same code as a case
+                # that is not there, so the client does not try to come back.
+                await websocket.close(code=4004, reason="Not found")
+                break
             await websocket.send_json(event)
     except WebSocketDisconnect:
         logger.debug("Job stream client disconnected (graph %s)", graph_id)
