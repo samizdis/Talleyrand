@@ -15,6 +15,12 @@
 #                     backend_data volume if not given
 #   LOCAL_USER_EMAIL  storage key of the local account; change it and you
 #                     start a fresh, empty workspace
+#   AUTH_MODE         "local" (default) or "password". Password mode replaces
+#                     the single open account with the accounts in AUTH_USERS,
+#                     which is what makes it safe to put behind a public
+#                     address (see the README). Changing it needs --build.
+#   AUTH_USERS        password mode's accounts, as JSON in single quotes:
+#                     AUTH_USERS='{"sam":"scrypt:...","alex":"scrypt:..."}'
 #
 # Stop: docker compose -f docker-compose.selfhost.yml down
 # Also wipe all cases and the session key: ... down -v
@@ -36,7 +42,8 @@ services:
     build:
       context: ./backend
     environment:
-      AUTH_MODE: local
+      AUTH_MODE: ${AUTH_MODE:-local}
+      AUTH_USERS: ${AUTH_USERS:-}
       LOCAL_USER_EMAIL: ${LOCAL_USER_EMAIL:-local@talleyrand.internal}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       MONGODB_URL: mongodb://mongodb:27017
@@ -56,7 +63,7 @@ services:
       context: ./frontend
       args:
         VITE_BACKEND_SAME_ORIGIN: "true"
-        VITE_AUTH_MODE: local
+        VITE_AUTH_MODE: ${AUTH_MODE:-local}
     ports:
       - "127.0.0.1:${TALLEYRAND_PORT:-3000}:80"
     depends_on:

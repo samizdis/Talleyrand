@@ -15,9 +15,13 @@ const backendHost = sameOrigin
 
 // How people sign in. Must match the backend's AUTH_MODE: 'google' is the
 // hosted service's OAuth flow; 'local' is a self-hosted instance's single
-// account, handed out without any identity check.
-export const AUTH_MODE: 'google' | 'local' =
-  import.meta.env.VITE_AUTH_MODE === 'local' ? 'local' : 'google';
+// account, handed out without any identity check; 'password' is a small
+// shared instance's fixed accounts, each a username and password.
+const configuredAuthMode = import.meta.env.VITE_AUTH_MODE;
+export const AUTH_MODE: 'google' | 'local' | 'password' =
+  configuredAuthMode === 'local' || configuredAuthMode === 'password'
+    ? configuredAuthMode
+    : 'google';
 
 // Where the hosted service lives. Canonical addresses and link-preview images
 // must be absolute, and are built from this rather than from the origin the

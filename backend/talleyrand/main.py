@@ -13,6 +13,7 @@ from talleyrand.core.config import settings
 from talleyrand.core.llm import StructuredGenerationError
 from talleyrand.features.auth_jwt.router import router as auth_jwt_router
 from talleyrand.features.auth_local.app import router as auth_local_router
+from talleyrand.features.auth_password.app import router as auth_password_router
 from talleyrand.features.demo_cases.seed import seed_demo_cases
 from talleyrand.features.graph.router import router as graph_router
 from talleyrand.features.oauth_google.app import router as oauth_google_router
@@ -80,15 +81,17 @@ async def structured_generation_error_handler(
 
 
 # Exactly one way in: the sign-in flow the instance is configured for. The
-# other one is not mounted at all, so a local-mode instance has no Google
-# endpoints to misconfigure and a Google-mode instance has no unauthenticated
-# door.
+# others are not mounted at all, so a local-mode instance has no Google
+# endpoints to misconfigure and no other instance has local mode's
+# unauthenticated door.
 if settings.auth_mode == "local":
     logging.getLogger(__name__).warning(
         "AUTH_MODE=local: no sign-in. Anyone who can reach this server gets the %s workspace.",
         settings.local_user_email,
     )
     app.include_router(auth_local_router)
+elif settings.auth_mode == "password":
+    app.include_router(auth_password_router)
 else:
     app.include_router(oauth_google_router)
 app.include_router(graph_router)

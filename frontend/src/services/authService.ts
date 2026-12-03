@@ -1,11 +1,55 @@
 import { clearApiKeys } from '../client';
 import { AUTH_MODE, BACKEND_CONFIG } from '../config/constants';
 import { researchGenerationService } from './researchGenerationService';
-import { clearTokens } from './tokenStorage';
+import { clearTokens, setTokens } from './tokenStorage';
 
 const RESEARCH_URL = window.location.origin + '/research';
 
+/**
+ * Where to land after signing in: the page a 401 interrupted (?next_url=), or
+ * the workspace. Only ever a page of this app — the parameter comes from the
+ * address bar, so anything pointing elsewhere is ignored.
+ */
+function landingUrl(): string {
+  const requested = new URLSearchParams(window.location.search).get('next_url');
+  if (!requested) return RESEARCH_URL;
+  try {
+    return new URL(requested).origin === window.location.origin ? requested : RESEARCH_URL;
+  } catch {
+    return RESEARCH_URL;
+  }
+}
+
 export class AuthService {
+  /**
+   * Sign in with a username and password (AUTH_MODE=password). Unlike the
+   * redirect flows below, the tokens come straight back in the response.
+   * Resolves once the browser is on its way into the app; rejects with a
+   * message fit to show the user.
+   */
+  static async passwordLogin(username: string, password: string): Promise<void> {
+    let response: Response;
+    try {
+      response = await fetch(`${BACKEND_CONFIG.BACKEND_HTTP_URL}/auth/password/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+    } catch {
+      throw new Error('Could not reach the server. Check your connection and try again.');
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(
+        typeof body?.detail === 'string' ? body.detail : 'Sign-in failed. Please try again.'
+      );
+    }
+    const data = await response.json();
+    setTokens(data.access_token, data.refresh_token);
+    // A full page load, so the app starts from the new session's tokens.
+    window.location.assign(landingUrl());
+  }
+
   /**
    * Leave for the backend's sign-in endpoint. Either way the browser comes
    * back to nextUrl with a one-time code that AuthContext exchanges for tokens.

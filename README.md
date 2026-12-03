@@ -44,7 +44,7 @@ Then open [http://localhost:3000](http://localhost:3000), click **Open workspace
 What this gives you, and what it deliberately does not:
 
 - **Local only.** The single port is bound to `127.0.0.1`, so nothing is reachable from other machines on your network. MongoDB and the backend are not published at all; the frontend container proxies the API on the same origin.
-- **No sign-in.** The backend runs with `AUTH_MODE=local`: there is one account, and whoever can open the page gets it. That is fine on your own machine and exactly why this setup must not be exposed to the internet. For a shared or public deployment use Google sign-in (below).
+- **No sign-in.** The backend runs with `AUTH_MODE=local`: there is one account, and whoever can open the page gets it. That is fine on your own machine and exactly why this setup must not be exposed to the internet. To share an instance, give it accounts (next section) or use Google sign-in (the deployment guide below).
 - **Your data stays on your disk**, in two Docker volumes: the database, and a session signing key the backend generates on first start. Model API keys are still entered in the app's Settings and kept in your browser, never on the server.
 
 Options go in a `.env` file next to the compose file, or in the environment:
@@ -54,14 +54,53 @@ Options go in a `.env` file next to the compose file, or in the environment:
 | `TALLEYRAND_PORT` | `3000` | The port on localhost. No rebuild needed. |
 | `JWT_SECRET_KEY` | generated | Session signing key, at least 32 characters. Set it only if you want to control it yourself. |
 | `LOCAL_USER_EMAIL` | `local@talleyrand.internal` | Every case is stored under this key. Changing it later opens an empty workspace; the old one stays in the database under the old value. |
+| `AUTH_MODE` | `local` | `local` or `password` — see the next section. Changing it needs `--build`, because the login page is built for one mode. |
+| `AUTH_USERS` | none | The accounts of password mode. |
 
 To stop: `docker compose -f docker-compose.selfhost.yml down`. To wipe all cases and the session key as well: add `-v`. To update: `git pull`, then run the `up -d --build` command again.
 
-To expose it beyond your machine, do not just change the port binding: switch to `AUTH_MODE=google` and follow the deployment guide below, which puts a real sign-in in front of the database.
+To expose it beyond your machine, do not just change the port binding: give it accounts first, as described next, or switch to `AUTH_MODE=google` and follow the deployment guide below. Either puts a real sign-in in front of the database.
+
+### Share it with a few people: username and password accounts
+
+`AUTH_MODE=password` replaces the single open account with a fixed list of accounts, each a username and a password. There is no sign-up, no email and no Google project: the accounts are whatever you list in `AUTH_USERS`.
+
+**1. Make a password hash for each person.** From the `backend` directory, with any Python 3.12 or later (nothing needs installing):
+
+```bash
+python3 -m talleyrand.features.auth_password.passwords
+```
+
+It asks for a password twice (12 characters or more) and prints one line beginning `scrypt:`. The server stores only these hashes, never a password. Each person can run this themselves and send you the line.
+
+**2. List the accounts.** In the `.env` file next to the compose file:
+
+```
+AUTH_MODE=password
+AUTH_USERS='{"sam":"scrypt:32768:8:1:…","alex":"scrypt:32768:8:1:…"}'
+```
+
+Keep the single quotes. Usernames are lowercase letters, digits, `.`, `_` and `-`.
+
+**3. Rebuild and start.**
+
+```bash
+docker compose -f docker-compose.selfhost.yml up -d --build
+```
+
+What to know:
+
+- **Each account has its own workspace.** Cases are stored under the username, so renaming an account starts it an empty workspace. People read each other's cases through share links.
+- **The username `local` signs in to the workspace `AUTH_MODE=local` was using**, if you left `LOCAL_USER_EMAIL` at its default, so cases made before switching are not stranded.
+- **To change a password or remove someone,** edit `AUTH_USERS` and run `docker compose -f docker-compose.selfhost.yml up -d`. Removing an account ends its sessions straight away. Changing a password does not: a browser already signed in stays signed in, so change `JWT_SECRET_KEY` as well if the old password may have leaked, which signs everyone out.
+- **Guessing is rate-limited:** ten attempts per username every five minutes, after which that username is refused until the window passes.
+- **Serve it over HTTPS.** Passwords and session tokens cross the network in the clear otherwise. The compose file still binds to `127.0.0.1`; put a TLS-terminating reverse proxy on the same machine in front of that port rather than opening the port itself.
+
+The same mode works on a hosted deployment: set `AUTH_MODE=password` and `AUTH_USERS` on the backend and `VITE_AUTH_MODE=password` on the frontend build, and skip the Google steps in the guide below.
 
 ## Run it locally for development
 
-**You need:** Docker Desktop (or Docker Engine + Compose v2), and a Google Cloud account to create OAuth credentials. This is the hosted service's configuration, with the source bind-mounted and hot reload on both halves. The app will not start without Google OAuth configured unless you set `AUTH_MODE=local` in `backend/.env` (see the self-hosting section above for what that means).
+**You need:** Docker Desktop (or Docker Engine + Compose v2), and a Google Cloud account to create OAuth credentials. This is the hosted service's configuration, with the source bind-mounted and hot reload on both halves. The app will not start without Google OAuth configured unless you set `AUTH_MODE=local` or `AUTH_MODE=password` in `backend/.env` (see the self-hosting section above for what those mean) and the matching `VITE_AUTH_MODE` for the frontend.
 
 **1. Clone the repository.**
 

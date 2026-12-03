@@ -122,6 +122,13 @@ def _decode(token: str | None, token_type: str) -> dict[str, Any]:
     if payload.get("sub") is None:
         raise InvalidTokenError("Could not validate credentials")
 
+    # Password mode's accounts are the configured list, so a token is only as
+    # good as its account: removing someone from AUTH_USERS ends their sessions
+    # at the next request rather than whenever their tokens run out. It also
+    # turns away tokens issued under a previous auth mode.
+    if settings.auth_mode == "password" and payload["sub"] not in settings.auth_users:
+        raise InvalidTokenError("Could not validate credentials")
+
     return payload
 
 

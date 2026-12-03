@@ -3,10 +3,17 @@ Configuration settings for the Talleyrand backend.
 Should be split in the future, so that each app registers its own settings.
 """
 
-from typing import Literal
+import json
+import re
+from typing import Annotated, Any, Literal
 
-from pydantic import AnyUrl, EmailStr, Field, HttpUrl, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyUrl, EmailStr, Field, HttpUrl, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from talleyrand.features.auth_password import passwords
+
+# Usernames become part of each account's storage key, so keep them plain.
+USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 
 
 class Settings(BaseSettings):
@@ -22,6 +29,9 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # A startup error names the setting that is wrong; it must not also
+        # print the values, which include the signing key and password hashes.
+        hide_input_in_errors=True,
     )
 
     # JWT Settings
@@ -53,9 +63,26 @@ class Settings(BaseSettings):
     #   local  — no sign-in at all: one fixed account, handed out to whoever can
     #            reach the server. Only for a self-hosted instance that is not
     #            exposed beyond the machine (or trusted network) running it.
-    auth_mode: Literal["google", "local"] = Field(
+    #   password — a fixed set of accounts, each a username and password
+    #            listed in AUTH_USERS. For a small instance shared by a few
+    #            named people; each gets their own workspace.
+    auth_mode: Literal["google", "local", "password"] = Field(
         default="google",
-        description="Authentication mode: 'google' (OAuth) or 'local' (single account, no sign-in)",
+        description=(
+            "Authentication mode: 'google' (OAuth), 'local' (single account, no sign-in) "
+            "or 'password' (the accounts in AUTH_USERS)"
+        ),
+    )
+
+    # The accounts that exist when auth_mode is "password": a JSON object of
+    # username -> password hash, e.g. {"sam":"scrypt:...","alex":"scrypt:..."}.
+    # Make a hash with `python3 -m talleyrand.features.auth_password.passwords`.
+    # Each account's cases are stored under <username>@talleyrand.internal, so
+    # renaming an account starts it an empty workspace. NoDecode: parsed below,
+    # so that an empty value (what compose passes when unset) means "none".
+    auth_users: Annotated[dict[str, str], NoDecode] = Field(
+        default_factory=dict,
+        description="Accounts for password mode: JSON object of username to password hash",
     )
 
     # Google OAuth Settings — required when auth_mode is "google", ignored otherwise
@@ -148,6 +175,46 @@ class Settings(BaseSettings):
         description="Log full LLM responses to console",
     )
 
+    @field_validator("auth_users", mode="before")
+    @classmethod
+    def _parse_auth_users(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        if not value.strip():
+            return {}
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError('AUTH_USERS must be a JSON object, e.g. {"sam":"scrypt:..."}') from exc
+
+    @model_validator(mode="after")
+    def _require_accounts_in_password_mode(self) -> "Settings":
+        """
+        Password mode with no usable account is an instance nobody can enter;
+        say which entry is wrong at startup rather than at the login page.
+        """
+        if self.auth_mode != "password":
+            return self
+        if not self.auth_users:
+            raise ValueError(
+                "AUTH_MODE=password requires AUTH_USERS: a JSON object of username to password "
+                "hash. Make a hash with `python3 -m talleyrand.features.auth_password.passwords`."
+            )
+        for username, stored in self.auth_users.items():
+            if not USERNAME_PATTERN.fullmatch(username):
+                raise ValueError(
+                    f"AUTH_USERS: username {username!r} must be 1-32 characters of lowercase "
+                    "letters, digits, '.', '_' or '-', starting with a letter or digit."
+                )
+            try:
+                passwords.check_hash_format(stored)
+            except passwords.InvalidHashError as exc:
+                raise ValueError(
+                    f"AUTH_USERS: the value for {username!r} is not a password hash ({exc}). "
+                    "Make one with `python3 -m talleyrand.features.auth_password.passwords`."
+                ) from exc
+        return self
+
     @model_validator(mode="after")
     def _require_google_settings_in_google_mode(self) -> "Settings":
         """
@@ -165,7 +232,8 @@ class Settings(BaseSettings):
         if missing:
             raise ValueError(
                 f"AUTH_MODE=google requires {', '.join(missing)} to be set. "
-                "Set AUTH_MODE=local to run a single-account instance without Google sign-in."
+                "Set AUTH_MODE=local to run a single-account instance without Google sign-in, "
+                "or AUTH_MODE=password for username and password accounts."
             )
         return self
 

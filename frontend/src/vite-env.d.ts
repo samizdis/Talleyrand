@@ -7,7 +7,7 @@ interface ImportMetaEnv {
   readonly VITE_IS_SECURE?: string;
   /** "true" to call the backend on the page's own origin, ignoring the two above. */
   readonly VITE_BACKEND_SAME_ORIGIN?: string;
-  /** "google" (default) or "local"; must match the backend's AUTH_MODE. */
+  /** "google" (default), "local" or "password"; must match the backend's AUTH_MODE. */
   readonly VITE_AUTH_MODE?: string;
   /** Analytics measurement ID. Absent on a deployment that collects nothing. */
   readonly VITE_GA_MEASUREMENT_ID?: string;

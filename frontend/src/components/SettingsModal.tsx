@@ -1,5 +1,6 @@
 import { FC, ReactNode, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
+import { AUTH_MODE } from '../config/constants';
 import { type ModelType, MODELS, resolveModelId } from '../config/models';
 import { ModelPicker } from './ui/ModelPicker';
 import { useResearchStore } from '../stores/researchStore';
@@ -402,8 +403,11 @@ export const SettingsModal: FC<SettingsModalProps> = ({ isOpen, onClose, onSave 
             >
               Sign out
             </button>
+            {/* A password account's email is only its storage key; show its username. */}
             {user?.email && (
-              <span className="truncate font-serif text-[12px] text-stone-400">{user.email}</span>
+              <span className="truncate font-serif text-[12px] text-stone-400">
+                {AUTH_MODE === 'password' ? (user.name ?? user.email) : user.email}
+              </span>
             )}
           </div>
           <div className="flex items-center gap-3">
