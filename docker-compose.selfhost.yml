@@ -1,0 +1,69 @@
+# Self-hosting on one machine, with no Google sign-in.
+#
+#   docker compose -f docker-compose.selfhost.yml up -d --build
+#   open http://localhost:3000
+#
+# What you get: the whole app on a single port, bound to 127.0.0.1 only, so
+# nothing is reachable from other machines. Sign-in is replaced by one fixed
+# local account (AUTH_MODE=local), which is why it must stay local: anyone who
+# can open the page owns the workspace. Your model API keys are still entered
+# in the app's Settings and stay in your browser.
+#
+# Optional, via environment or a .env file next to this one:
+#   TALLEYRAND_PORT   port on localhost (default 3000)
+#   JWT_SECRET_KEY    session signing key; generated and stored in the
+#                     backend_data volume if not given
+#   LOCAL_USER_EMAIL  storage key of the local account; change it and you
+#                     start a fresh, empty workspace
+#
+# Stop: docker compose -f docker-compose.selfhost.yml down
+# Also wipe all cases and the session key: ... down -v
+
+services:
+  mongodb:
+    image: mongo:8.0
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      AUTH_MODE: local
+      LOCAL_USER_EMAIL: ${LOCAL_USER_EMAIL:-local@talleyrand.internal}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      MONGODB_URL: mongodb://mongodb:27017
+      # Also the allowlist of where the browser may be sent after sign-in.
+      CORS_ORIGINS: '["http://localhost:${TALLEYRAND_PORT:-3000}","http://127.0.0.1:${TALLEYRAND_PORT:-3000}"]'
+      AUTH_FAILURE_REDIRECT: http://localhost:${TALLEYRAND_PORT:-3000}/auth/failure
+      COOKIE_SECURE: "false"
+    volumes:
+      - backend_data:/data
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_BACKEND_SAME_ORIGIN: "true"
+        VITE_AUTH_MODE: local
+    ports:
+      - "127.0.0.1:${TALLEYRAND_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
+  backend_data:

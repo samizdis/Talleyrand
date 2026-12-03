@@ -3,7 +3,7 @@
 
 @theme {
   /* Research view: editorial ink-and-paper palette */
-  --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-serif: 'Newsreader Variable', 'Newsreader', Georgia, 'Times New Roman', serif;
   --color-paper: #fbfaf7;
   --color-parchment: #f4f2ec;
 }

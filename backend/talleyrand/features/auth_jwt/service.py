@@ -6,8 +6,10 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib import parse as urlparse
 
 import jwt
+from pydantic import HttpUrl
 
 from talleyrand.core.config import settings
 from talleyrand.models.user import User
@@ -143,3 +145,26 @@ def verify_stream_ticket(ticket: str | None, graph_id: str) -> User:
     if payload.get("graph") != graph_id:
         raise InvalidTokenError("Ticket was issued for a different case")
     return _user_of(payload)
+
+
+def is_allowed_next_url(next_url: HttpUrl | str) -> bool:
+    """
+    Whether a sign-in flow may send the browser to this URL afterwards.
+
+    The one-time auth code travels in that URL's query string, so it must only
+    ever go to the site itself: the hosts of the CORS origins are the allowlist.
+    """
+    allowed_hosts = {
+        parsed.hostname
+        for origin in settings.cors_origins
+        if (parsed := urlparse.urlparse(origin)).hostname
+    }
+    return urlparse.urlparse(str(next_url)).hostname in allowed_hosts
+
+
+def with_auth_code(next_url: HttpUrl | str, auth_code: str) -> str:
+    """The sign-in landing URL with the one-time auth code added as ?code=."""
+    parsed = urlparse.urlparse(str(next_url))
+    query = urlparse.parse_qs(parsed.query)
+    query["code"] = [auth_code]
+    return urlparse.urlunparse(parsed._replace(query=urlparse.urlencode(query, doseq=True)))

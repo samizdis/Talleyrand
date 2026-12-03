@@ -1,19 +1,28 @@
 import { clearApiKeys } from '../client';
-import { BACKEND_CONFIG } from '../config/constants';
+import { AUTH_MODE, BACKEND_CONFIG } from '../config/constants';
 import { researchGenerationService } from './researchGenerationService';
 import { clearTokens } from './tokenStorage';
 
 const RESEARCH_URL = window.location.origin + '/research';
 
 export class AuthService {
-  static async initiateGoogleLogin(): Promise<void> {
+  /**
+   * Leave for the backend's sign-in endpoint. Either way the browser comes
+   * back to nextUrl with a one-time code that AuthContext exchanges for tokens.
+   */
+  static async initiateLogin(): Promise<void> {
     // Get next_url from URL params if available (for redirect after 401)
     const urlParams = new URLSearchParams(window.location.search);
     const nextUrl = urlParams.get('next_url') || RESEARCH_URL;
+    const next = `next_url=${encodeURIComponent(nextUrl)}`;
 
-    // Navigate directly to the backend endpoint, which sets the oauth_state
-    // cookie (first-party on the backend domain) and redirects to Google.
-    const redirectUrl = `${BACKEND_CONFIG.BACKEND_HTTP_URL}/oauth/google/redirect_url?next_url=${encodeURIComponent(nextUrl)}`;
+    const redirectUrl =
+      AUTH_MODE === 'local'
+        ? // A self-hosted instance: the backend hands out its one account.
+          `${BACKEND_CONFIG.BACKEND_HTTP_URL}/auth/local/login?${next}`
+        : // The backend sets the oauth_state cookie (first-party on its own
+          // domain) and redirects to Google.
+          `${BACKEND_CONFIG.BACKEND_HTTP_URL}/oauth/google/redirect_url?${next}`;
     window.location.href = redirectUrl;
   }
 

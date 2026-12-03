@@ -227,11 +227,6 @@ export const PrivacyPage: FC = () => (
       <li>
         <strong>Sign-in.</strong> Google knows that you signed in to Talleyrand, and when.
       </li>
-      <li>
-        <strong>Fonts.</strong> The site loads its two typefaces from Google Fonts. On every visit
-        your browser fetches them from Google's servers, which see your IP address and the page that
-        asked for them.
-      </li>
       <li id="analytics" className="scroll-mt-24">
         <strong>Analytics, only with your consent.</strong> If you click Accept in the banner,
         Google Analytics sets cookies (<code>_ga</code> and <code>_ga_…</code>, lasting up to two

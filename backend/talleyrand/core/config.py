@@ -3,7 +3,9 @@ Configuration settings for the Talleyrand backend.
 Should be split in the future, so that each app registers its own settings.
 """
 
-from pydantic import AnyUrl, EmailStr, Field, HttpUrl
+from typing import Literal
+
+from pydantic import AnyUrl, EmailStr, Field, HttpUrl, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,13 +46,23 @@ class Settings(BaseSettings):
         description="Expiration time for JWT refresh tokens in days",
     )
 
-    # Google OAuth Settings
-    google_client_id: str = Field(default="", description="Google OAuth client ID", min_length=1)
-    google_client_secret: str = Field(
-        default="", description="Google OAuth client secret", min_length=1
+    # Who may sign in, and how.
+    #   google — Google OAuth; the hosted service. Anyone with a Google account
+    #            (optionally restricted by the email whitelist) gets their own
+    #            workspace.
+    #   local  — no sign-in at all: one fixed account, handed out to whoever can
+    #            reach the server. Only for a self-hosted instance that is not
+    #            exposed beyond the machine (or trusted network) running it.
+    auth_mode: Literal["google", "local"] = Field(
+        default="google",
+        description="Authentication mode: 'google' (OAuth) or 'local' (single account, no sign-in)",
     )
-    google_redirect_uri: HttpUrl = Field(
-        ...,
+
+    # Google OAuth Settings — required when auth_mode is "google", ignored otherwise
+    google_client_id: str = Field(default="", description="Google OAuth client ID")
+    google_client_secret: str = Field(default="", description="Google OAuth client secret")
+    google_redirect_uri: HttpUrl | None = Field(
+        default=None,
         description="Redirect URI for Google OAuth callbacks",
     )
     google_token_url: HttpUrl = Field(
@@ -84,6 +96,18 @@ class Settings(BaseSettings):
             "example@example.com",
         ],
         description="List of allowed emails",
+    )
+
+    # The one account that exists when auth_mode is "local". The email is the
+    # key every case is stored under, so changing it later starts an empty
+    # workspace (the old one stays in the database under the old email).
+    local_user_email: EmailStr = Field(
+        default="local@talleyrand.internal",
+        description="Email (and storage key) of the single local-mode account",
+    )
+    local_user_name: str = Field(
+        default="Local user",
+        description="Display name of the single local-mode account",
     )
 
     # Cookie Settings (used for oauth_state cookie only)
@@ -123,6 +147,27 @@ class Settings(BaseSettings):
         default=False,
         description="Log full LLM responses to console",
     )
+
+    @model_validator(mode="after")
+    def _require_google_settings_in_google_mode(self) -> "Settings":
+        """
+        Google mode cannot work without its credentials, and a missing one
+        should fail at startup by name rather than as a broken sign-in button.
+        """
+        if self.auth_mode != "google":
+            return self
+        required = {
+            "GOOGLE_CLIENT_ID": self.google_client_id,
+            "GOOGLE_CLIENT_SECRET": self.google_client_secret,
+            "GOOGLE_REDIRECT_URI": self.google_redirect_uri,
+        }
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            raise ValueError(
+                f"AUTH_MODE=google requires {', '.join(missing)} to be set. "
+                "Set AUTH_MODE=local to run a single-account instance without Google sign-in."
+            )
+        return self
 
 
 settings = Settings()

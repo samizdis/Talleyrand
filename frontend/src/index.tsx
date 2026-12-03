@@ -1,3 +1,9 @@
+// Newsreader, served from this origin rather than Google Fonts, so opening the
+// app tells no third party about it. The two files carry the optical-size and
+// weight axes the design uses, upright and italic; the sans text is the
+// system stack and needs no download.
+import '@fontsource-variable/newsreader/opsz.css';
+import '@fontsource-variable/newsreader/opsz-italic.css';
 import './index.css';
 
 import React from 'react';
