@@ -320,3 +320,47 @@ async def test_a_save_is_announced_to_everyone_with_the_case_open(announced):
     assert saved.member_ids == []
     # The tab that saved is named, so it can tell its own echo from news.
     assert announced == [{"graph_id": graph_id, "by": AARON, "revision": 4, "client_id": "tab-1"}]
+
+
+# --- names stay with the people on the case ---------------------------------
+
+
+def test_a_case_leaving_by_link_or_copy_carries_nobodys_name():
+    from talleyrand.features.share.routes import _without_names
+
+    node_id = "7f1f35a4-9c02-4b6e-9a1c-2e2f2a1b3c4d"
+    graph = GraphDocument(
+        name="A case",
+        user_id=SAM,
+        nodes=[{"id": node_id}],
+        edges=[],
+        node_contents=[
+            {
+                "id": node_id,
+                "query": "Does it hold?",
+                "response": "Narrowly.",
+                "selectedModel": "gpt-6.2-astra-medium",
+                "documents": [],
+                "selectionSuggestions": [],
+                "selections": [],
+                "askedBy": AARON,
+                "highlights": [
+                    {"id": "h1", "text": "Narrowly", "createdAt": "2026-12-01T10:00:00Z", "by": SAM}
+                ],
+            }
+        ],
+        declined_questions=[
+            {"text": "Why?", "declinedAt": "2026-12-01T10:00:00Z", "by": AARON},
+        ],
+        read_history=[{"nodeId": node_id, "at": "2026-12-01T10:00:00Z", "by": AARON}],
+    )
+    # The names are stored...
+    assert graph.node_contents[0].asked_by == AARON
+    assert graph.read_history[0].by == AARON
+
+    _without_names(graph)
+
+    # ...and do not travel.
+    assert graph.node_contents[0].asked_by is None
+    assert graph.node_contents[0].highlights[0].by is None
+    assert graph.declined_questions[0].by is None

@@ -682,6 +682,8 @@ export interface components {
              * Format: date-time
              */
             declinedAt: string;
+            /** By */
+            by?: string | null;
         };
         /**
          * DocumentDTO
@@ -826,6 +828,8 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** By */
+            by?: string | null;
         };
         /**
          * ImportGraphDTO
@@ -1018,12 +1022,16 @@ export interface components {
             selectedModel: string;
             /** Documents */
             documents: components["schemas"]["DocumentDTO"][];
+            /** Askedby */
+            askedBy?: string | null;
             /** Answeredat */
             answeredAt?: string | null;
             /** Resolvedat */
             resolvedAt?: string | null;
             /** Lovedat */
             lovedAt?: string | null;
+            /** Lovedby */
+            lovedBy?: string | null;
             /** Parentselectedtext */
             parentSelectedText?: string | null;
             /** Parentselectedprefix */
@@ -1075,7 +1083,10 @@ export interface components {
         };
         /**
          * ReadEventDTO
-         * @description A first-read event: the user has read the answer of the given node.
+         * @description A first-read event: someone has read the answer of the given node.
+         *
+         *     Reads are per person: `by` is who read it. Events from before reads were
+         *     attributed carry no name and count as the case owner's.
          */
         ReadEventDTO: {
             /**
@@ -1088,6 +1099,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** By */
+            by?: string | null;
         };
         /** RefreshRequest */
         RefreshRequest: {

@@ -11,6 +11,7 @@ import {
 import { client } from '../client';
 import { BACKEND_CONFIG } from '../config/constants';
 import { setTokens } from '../services/tokenStorage';
+import { setCurrentUserId } from '../services/identity';
 import type { components } from '../api/schema';
 
 type User = components['schemas']['User'];
@@ -86,11 +87,16 @@ export const AuthProvider: FC<{ children: ReactNode }> = ({ children }) => {
     try {
       const { data, error } = await client.GET('/auth/me');
       if (error || !data) {
+        setCurrentUserId(null);
         setUser(null);
       } else {
+        // Before the state update: whatever renders for this user may already
+        // record who asked or read something.
+        setCurrentUserId(data.email);
         setUser(data);
       }
     } catch {
+      setCurrentUserId(null);
       setUser(null);
     } finally {
       setIsLoading(false);

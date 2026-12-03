@@ -45,6 +45,24 @@ async def _fold_generation_results(
     )
 
 
+def _without_names(graph_data: GraphDocument) -> None:
+    """
+    Take people's identities off a case that is about to leave their hands.
+
+    A case several people work in records who asked, highlighted and declined
+    what. A public link is read by strangers and a copy becomes someone
+    else's case: neither should carry the account names of the people the
+    original belongs to.
+    """
+    for content in graph_data.node_contents:
+        content.asked_by = None
+        content.loved_by = None
+        for highlight in content.highlights:
+            highlight.by = None
+    for declined in graph_data.declined_questions:
+        declined.by = None
+
+
 async def enable_share(
     graph_id: str,
     repo: Annotated[GraphDataRepository, Depends(get_graph_repo)],
@@ -83,6 +101,7 @@ async def get_shared_graph(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     _, graph_data = result
     await _fold_generation_results(graph_id, graph_data, job_repo)
+    _without_names(graph_data)
     dto = SharedGraphViewDTO(
         name=graph_data.name,
         nodes=graph_data.nodes,
@@ -110,6 +129,7 @@ async def copy_shared_graph(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     _, graph_data = result
     await _fold_generation_results(graph_id, graph_data, job_repo)
+    _without_names(graph_data)
 
     new_graph_id = str(uuid4())
     copy = GraphDocument(

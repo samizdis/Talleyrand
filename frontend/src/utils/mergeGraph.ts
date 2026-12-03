@@ -220,7 +220,7 @@ export function mergeGraph(base: GraphData, local: GraphData, remote: GraphData)
       base.readHistory,
       local.readHistory,
       remote.readHistory,
-      event => `${event.nodeId}|${event.at}`
+      event => `${event.nodeId}|${event.by ?? ''}|${event.at}`
     ).filter(event => !removed.has(event.nodeId)),
   };
 }

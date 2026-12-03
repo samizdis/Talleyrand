@@ -2,7 +2,8 @@ import { FC, RefObject, useEffect, useRef } from 'react';
 import { isProviderKeyConfigured } from '../../client';
 import { modelProvider } from '../../config/models';
 import { useNodeContentStore } from '../../stores/nodeContentStore';
-import { useResearchStore } from '../../stores/researchStore';
+import { askedByMe, readByMe, useResearchStore } from '../../stores/researchStore';
+import { displayName } from '../../utils/people';
 import { useUIStateStore } from '../../stores/uiStateStore';
 import { researchGenerationService } from '../../services/researchGenerationService';
 import { ThinkingDots } from '../ui/ThinkingDots';
@@ -32,7 +33,9 @@ export const CurrentAnswer: FC<CurrentAnswerProps> = ({ nodeId, scrollContainerR
   const job = useResearchStore(s => s.jobs[nodeId]);
   const settingsOpen = useUIStateStore(s => s.showSettingsModal);
   const setShowSettingsModal = useUIStateStore(s => s.setShowSettingsModal);
-  const isRead = useResearchStore(s => s.readHistory.some(event => event.nodeId === nodeId));
+  const isRead = useResearchStore(s => readByMe(s.readHistory, nodeId));
+  const askedBy = useNodeContentStore(s => s.nodeContents[nodeId]?.askedBy ?? null);
+  const mine = askedByMe(askedBy);
   const askQuestion = useResearchStore(s => s.askQuestion);
 
   const isStreaming = job?.status === 'streaming';
@@ -42,7 +45,8 @@ export const CurrentAnswer: FC<CurrentAnswerProps> = ({ nodeId, scrollContainerR
   const needsApiKey = !settingsOpen && !isProviderKeyConfigured(modelProvider(selectedModel));
   // A first answer still generating can be aborted back to the composer with
   // Esc (a regeneration, on an already-read node, cannot — it keeps its place).
-  const canAbort = (isStreaming || job?.status === 'queued') && !isRead;
+  // Only by whoever asked it: taking a question back deletes it.
+  const canAbort = (isStreaming || job?.status === 'queued') && !isRead && mine;
   // Completed answers live in node content; an in-flight one renders from the
   // job stream and is never part of persisted state.
   const displayedText = response || streamText;
@@ -81,6 +85,12 @@ export const CurrentAnswer: FC<CurrentAnswerProps> = ({ nodeId, scrollContainerR
 
   return (
     <div className="relative">
+      {/* Someone else's question says whose it is */}
+      {!mine && askedBy && (
+        <div className="mt-4 -mb-3 text-right text-[11px] text-stone-400">
+          {displayName(askedBy)} asked
+        </div>
+      )}
       {/* The question, quoting the selection it was asked about */}
       <div className="mt-4 mb-1 flex justify-end">
         <div className="max-w-[85%] rounded-2xl rounded-br-md bg-stone-900 px-4 py-2.5 font-serif text-[15px] leading-snug text-stone-50">

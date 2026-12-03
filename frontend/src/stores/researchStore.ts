@@ -16,6 +16,7 @@ import { useNodeContentStore } from './nodeContentStore';
 import { buildQuestionTree, ancestorsOf, descendantsOf } from '../utils/questionTree';
 import { researchGenerationService } from '../services/researchGenerationService';
 import { researchSuggestionService } from '../services/researchSuggestionService';
+import { getCurrentUserId } from '../services/identity';
 import {
   historyBack,
   historyForward,
@@ -36,6 +37,29 @@ function normalizeQuestion(text: string): string {
     .replace(/[^\p{L}\p{N}\s]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Whether a read event is the current person's. Reads are per person, so that
+ * on a shared case what someone else has read still shows as new. An event
+ * with no name on it predates that and counts as the owner's.
+ */
+function isMyRead(event: ReadEvent): boolean {
+  const me = getCurrentUserId();
+  const reader = event.by ?? useGraphStructureStore.getState().ownerId;
+  return me === null || reader == null || reader === me;
+}
+
+/** Whether the current person has read a question's answer. */
+export function readByMe(readHistory: ReadEvent[], nodeId: string | null): boolean {
+  if (nodeId === null) return false;
+  return readHistory.some(event => event.nodeId === nodeId && isMyRead(event));
+}
+
+/** Whether a question is the current person's to take back (see abortQuestion). */
+export function askedByMe(askedBy: string | null | undefined): boolean {
+  const me = getCurrentUserId();
+  return !askedBy || me === null || askedBy === me;
 }
 
 type ResearchJobState =
@@ -250,7 +274,7 @@ export const useResearchStore = create<ResearchStore>()(
         const tree = buildQuestionTree(structure.nodes, structure.edges);
         const lastRead = [...get().readHistory]
           .reverse()
-          .find(event => tree.outlineMap.has(event.nodeId));
+          .find(event => isMyRead(event) && tree.outlineMap.has(event.nodeId));
         return lastRead?.nodeId ?? tree.rootIds[0] ?? null;
       },
 
@@ -296,6 +320,7 @@ export const useResearchStore = create<ResearchStore>()(
                 reason,
                 parentNodeId: null,
                 declinedAt: now,
+                by: getCurrentUserId(),
               })),
             ],
           }),
@@ -425,7 +450,7 @@ export const useResearchStore = create<ResearchStore>()(
       },
 
       isRead: (nodeId: string) => {
-        return get().readHistory.some(event => event.nodeId === nodeId);
+        return readByMe(get().readHistory, nodeId);
       },
 
       markRead: (nodeId: string) => {
@@ -436,16 +461,23 @@ export const useResearchStore = create<ResearchStore>()(
         const content = useNodeContentStore.getState().getNodeContent(nodeId);
         if (!content.response) return;
 
+        // Suggestions are prompted by an answer's first reading — the first by
+        // anyone. Whoever comes to it second finds them already there.
+        const readByAnyone = get().readHistory.some(event => event.nodeId === nodeId);
+
         set(
           state => ({
-            readHistory: [...state.readHistory, { nodeId, at: new Date().toISOString() }],
+            readHistory: [
+              ...state.readHistory,
+              { nodeId, at: new Date().toISOString(), by: getCurrentUserId() },
+            ],
           }),
           false,
           'markRead'
         );
 
-        researchSuggestionService.fetchSuggestions(nodeId, false);
-        if (get().readHistory.length % BIG_PICTURE_READ_INTERVAL === 0) {
+        if (!readByAnyone) researchSuggestionService.fetchSuggestions(nodeId, false);
+        if (get().readHistory.filter(isMyRead).length % BIG_PICTURE_READ_INTERVAL === 0) {
           researchSuggestionService.fetchBigPictureSuggestions();
         }
       },
@@ -474,6 +506,7 @@ export const useResearchStore = create<ResearchStore>()(
           id: newNodeId,
           query,
           response: '',
+          askedBy: getCurrentUserId(),
           selectedModel: get().defaultModel,
           parentSelectedText: selection?.text,
           parentSelectedPrefix: selection?.prefix,
@@ -529,6 +562,9 @@ export const useResearchStore = create<ResearchStore>()(
         // deleting it would take the whole subtree with it.
         if (!job || (job.status !== 'streaming' && job.status !== 'queued')) return;
         if (get().isRead(nodeId)) return;
+        // Taking a question back deletes it, so it is only its asker's to do:
+        // someone watching another person's answer arrive must not lose it for them.
+        if (!askedByMe(useNodeContentStore.getState().getNodeContent(nodeId).askedBy)) return;
 
         const structure = useGraphStructureStore.getState();
         const tree = buildQuestionTree(structure.nodes, structure.edges);
@@ -592,6 +628,7 @@ export const useResearchStore = create<ResearchStore>()(
         const content = contentStore.getNodeContent(nodeId);
         contentStore.setNodeContent(nodeId, {
           lovedAt: content.lovedAt ? null : new Date().toISOString(),
+          lovedBy: content.lovedAt ? null : getCurrentUserId(),
         });
       },
 
@@ -697,6 +734,7 @@ export const useResearchStore = create<ResearchStore>()(
                 reason,
                 parentNodeId: suggestion.parentNodeId,
                 declinedAt: new Date().toISOString(),
+                by: getCurrentUserId(),
               },
             ],
           }),

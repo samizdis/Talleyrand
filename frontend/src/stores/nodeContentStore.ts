@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import type { Document, TextSelection, Highlight, NodeContent, ModelType } from '../types';
 import { createDefaultNodeContent } from '../utils/normalizeGraph';
+import { getCurrentUserId } from '../services/identity';
 
 interface NodeContentStore {
   // Node content storage (indexed by nodeId)
@@ -116,6 +117,7 @@ export const useNodeContentStore = create<NodeContentStore>()(
           prefix: selection.prefix,
           suffix: selection.suffix,
           createdAt: new Date().toISOString(),
+          by: getCurrentUserId(),
         };
         get().setNodeContent(nodeId, {
           highlights: [...currentContent.highlights, highlight],

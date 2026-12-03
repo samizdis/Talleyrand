@@ -1,7 +1,8 @@
 import { FC, memo } from 'react';
 import { researchGenerationService } from '../../services/researchGenerationService';
 import { useNodeContentStore } from '../../stores/nodeContentStore';
-import { useResearchStore } from '../../stores/researchStore';
+import { askedByMe, readByMe, useResearchStore } from '../../stores/researchStore';
+import { displayName } from '../../utils/people';
 import { QuestionStateIcon, useQuestionState } from '../ui/QuestionStateIcon';
 import { TreeGuides } from './TreeGuides';
 import { iconTooltip } from '../ui/TooltipLayer';
@@ -16,7 +17,10 @@ const FrontierRowComponent: FC<FrontierRowProps> = ({ nodeId, depth, ancestors }
   // Narrow per-node selectors with primitive/stable outputs (audit #10)
   const query = useNodeContentStore(s => s.nodeContents[nodeId]?.query ?? '');
   const resolved = useNodeContentStore(s => !!s.nodeContents[nodeId]?.resolvedAt);
-  const isRead = useResearchStore(s => s.readHistory.some(event => event.nodeId === nodeId));
+  const isRead = useResearchStore(s => readByMe(s.readHistory, nodeId));
+  // On a shared case, whose question this is — shown for other people's.
+  const askedBy = useNodeContentStore(s => s.nodeContents[nodeId]?.askedBy ?? null);
+  const askedBySomeoneElse = !askedByMe(askedBy);
   const isCursor = useResearchStore(s => s.cursorNodeId === nodeId);
   const isRefHovered = useResearchStore(s => s.hoveredRefNodeId === nodeId);
   // Pending suggestions filed under this question, shown as cards in the thread.
@@ -79,6 +83,18 @@ const FrontierRowComponent: FC<FrontierRowProps> = ({ nodeId, depth, ancestors }
       >
         {query || '(empty question)'}
       </span>
+
+      {/* Someone else's question: their initial, quietly */}
+      {askedBySomeoneElse && askedBy && (
+        <span
+          className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full text-[9px] font-semibold uppercase ${
+            isCursor ? 'bg-stone-700 text-stone-200' : 'bg-stone-200 text-stone-600'
+          }`}
+          data-tooltip={`Asked by ${displayName(askedBy)}`}
+        >
+          {displayName(askedBy).charAt(0)}
+        </span>
+      )}
 
       {/* How many suggested questions sit under this one. Violet when one of them
           is big-picture, since those are the rare ones worth noticing. Orange is

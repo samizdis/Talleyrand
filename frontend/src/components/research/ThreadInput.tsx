@@ -11,7 +11,7 @@ import { MODELS } from '../../config/models';
 import { useNextQuestionContextSize } from '../../hooks/useNextQuestionContextSize';
 import { useGraphStructureStore } from '../../stores/graphStructureStore';
 import { useNodeContentStore } from '../../stores/nodeContentStore';
-import { useResearchStore } from '../../stores/researchStore';
+import { readByMe, useResearchStore } from '../../stores/researchStore';
 import { nodeDocumentBytes, totalDocumentBytes } from '../../utils/documentBudget';
 import { insertNewline } from '../../utils/insertNewline';
 import { DictateButton } from '../ui/DictateButton';
@@ -181,9 +181,7 @@ export const ThreadInput: FC = () => {
 
   const cursorNodeId = useResearchStore(s => s.cursorNodeId);
   const composingRoot = useResearchStore(s => s.composingRoot);
-  const cursorIsRead = useResearchStore(s =>
-    s.cursorNodeId === null ? false : s.readHistory.some(event => event.nodeId === s.cursorNodeId)
-  );
+  const cursorIsRead = useResearchStore(s => readByMe(s.readHistory, s.cursorNodeId));
   const cursorJobStatus = useResearchStore(s =>
     s.cursorNodeId === null ? undefined : s.jobs[s.cursorNodeId]?.status
   );

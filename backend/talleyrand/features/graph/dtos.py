@@ -81,6 +81,9 @@ class HighlightDTO(BaseSchema):
     prefix: str | None = None
     suffix: str | None = None
     created_at: datetime
+    # Who marked it, on a case several people work in. Absent on highlights
+    # from before that was recorded.
+    by: str | None = None
 
 
 class WebSourceDTO(BaseSchema):
@@ -133,6 +136,11 @@ class NodeContentDTO(BaseSchema):
     selected_model: str
     documents: list[DocumentDTO]
 
+    # Who asked the question, on a case several people work in: the identity
+    # their cases are stored under. Informational — shown next to the question
+    # — and absent on questions from before it was recorded.
+    asked_by: str | None = None
+
     # Research view metadata (informational, never load-bearing)
     answered_at: datetime | None = None
     resolved_at: datetime | None = None
@@ -140,6 +148,9 @@ class NodeContentDTO(BaseSchema):
     # Whole answer marked as especially useful by the user (the heart toggle).
     # Strong positive signal fed to the answerer, the suggesters and the report.
     loved_at: datetime | None = None
+    # Who marked it so. The signal itself is the case's, not the person's: it
+    # steers the answerer and suggesters for everyone on the case.
+    loved_by: str | None = None
 
     parent_selected_text: str | None = None
     parent_selected_prefix: str | None = None
@@ -186,13 +197,20 @@ class DeclinedQuestionDTO(BaseSchema):
     reason: Literal["know_this", "too_basic", "off_topic", "unclear"] | None = None
     parent_node_id: UUID | None = None
     declined_at: datetime
+    # Who declined it; absent on declines from before that was recorded.
+    by: str | None = None
 
 
 class ReadEventDTO(BaseSchema):
-    """A first-read event: the user has read the answer of the given node."""
+    """A first-read event: someone has read the answer of the given node.
+
+    Reads are per person: `by` is who read it. Events from before reads were
+    attributed carry no name and count as the case owner's.
+    """
 
     node_id: UUID
     at: datetime
+    by: str | None = None
 
 
 class GraphNoId(BaseSchema):

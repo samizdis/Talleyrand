@@ -506,7 +506,25 @@ class GenerationJobManager:
         kind: Literal["suggestions", "big_picture"],
         params: SuggestionParams,
     ) -> GenerationJobRecord:
-        """Start a suggestion generation; the task spawns once the record is persisted."""
+        """
+        Start a suggestion generation; the task spawns once the record is persisted.
+
+        A request for suggestions that are already being generated joins that
+        generation instead of starting a second one. On a case two people have
+        open, the same event (an answer finishing, a first read) prompts both
+        of their browsers to ask at once, and two batches for one question are
+        just the same suggestions twice.
+        """
+        for live in self.jobs.values():
+            running = live.record
+            if (
+                running.graph_id == graph_id
+                and running.kind == kind
+                and running.node_id == node_id
+                and running.status in ("queued", "running")
+            ):
+                return running
+
         record = new_suggestion_record(graph_id, user_id, node_id, kind)
         job = RuntimeJob(record=record, background=True, suggestion_params=params)
         self.jobs[record.id] = job

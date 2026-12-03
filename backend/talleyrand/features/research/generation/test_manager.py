@@ -24,6 +24,7 @@ from talleyrand.features.research.generation.manager import (
     GenerationJobManager,
     JobChannel,
     RuntimeJob,
+    SuggestionParams,
 )
 from talleyrand.features.research.generation.records import new_answer_record
 
@@ -356,3 +357,43 @@ async def test_a_finished_answer_hands_its_slot_to_the_next_in_line(monkeypatch)
 
     assert spawned == [waiting.id]
     assert "u1" not in mgr.user_queues
+
+
+@pytest.mark.asyncio
+async def test_a_second_request_for_the_same_suggestions_joins_the_first(monkeypatch):
+    """
+    Two people with one case open are prompted by the same event to ask for
+    the same suggestions; the second request must not start a second batch.
+    """
+    mgr = GenerationJobManager()
+    monkeypatch.setattr(mgr, "_job_repo", lambda: AsyncMock())
+    started: list[str] = []
+
+    async def _never_finishes(job):
+        started.append(job.record.id)
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(mgr, "_run_suggestions", _never_finishes)
+    params = SuggestionParams(openai_api_key="k", request_more=False)
+
+    first = await mgr.start_suggestion_job(
+        graph_id="g1", user_id="sam", node_id="n1", kind="suggestions", params=params
+    )
+    second = await mgr.start_suggestion_job(
+        graph_id="g1", user_id="aaron", node_id="n1", kind="suggestions", params=params
+    )
+    elsewhere = await mgr.start_suggestion_job(
+        graph_id="g1", user_id="aaron", node_id="n2", kind="suggestions", params=params
+    )
+    big_picture = await mgr.start_suggestion_job(
+        graph_id="g1", user_id="aaron", node_id=None, kind="big_picture", params=params
+    )
+    await asyncio.sleep(0)
+
+    assert second.id == first.id
+    assert len({first.id, elsewhere.id, big_picture.id}) == 3
+    assert sorted(started) == sorted([first.id, elsewhere.id, big_picture.id])
+
+    for job in list(mgr.jobs.values()):
+        if job.task is not None:
+            job.task.cancel()

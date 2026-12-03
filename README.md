@@ -107,7 +107,9 @@ With more than one account on an instance, a case can have several people on it.
 - **Working at the same moment is safe.** A case is still saved whole, but a save that finds someone else got there first is merged with theirs and retried, rather than one of the two being dropped. Where two people change the very same field of the same question, the later one stands; highlights are merged one by one. A question deleted by one person stays deleted, along with anything asked beneath it meanwhile.
 - **The owner keeps what decides who sees the case:** deleting it, sharing it by public link, and choosing who is on it. Anyone else can leave a case from the same people list.
 - **Each person uses their own model API keys,** kept in their own browser. A question is answered with the keys of whoever asked it.
-- **Who has read what is not yet tracked per person:** an answer one person has opened shows as read for everyone on the case.
+- **Who did what is recorded.** Each question shows who asked it (their initial in the tree, their name above the question), and highlights, hearts and declines remember their author. Questions from before this was recorded show nobody.
+- **Read state is each person's own.** An answer someone else has read still shows as unread for you, so the tree tells you what is new since you last looked. Hearts, highlights and declines, on the other hand, steer the answers and suggestions for the whole case.
+- **Names stay on the case.** A public link, and a copy made from one, carry no account names.
 
 The people who can be added are the accounts in `AUTH_USERS` (or, with Google sign-in, the addresses on the email whitelist). With `AUTH_MODE=local` there is only one account, and the people button is hidden.
 

@@ -1,6 +1,6 @@
 import { FC } from 'react';
 import { useNodeContentStore } from '../../stores/nodeContentStore';
-import { useResearchStore } from '../../stores/researchStore';
+import { readByMe, useResearchStore } from '../../stores/researchStore';
 
 export type QuestionState =
   | 'streaming'
@@ -25,9 +25,7 @@ export function useQuestionState(nodeId: string | null): QuestionState {
     nodeId ? !!s.nodeContents[nodeId]?.resolvedAt : false
   );
   const jobStatus = useResearchStore(s => (nodeId ? (s.jobs[nodeId]?.status ?? null) : null));
-  const isRead = useResearchStore(s =>
-    nodeId ? s.readHistory.some(event => event.nodeId === nodeId) : false
-  );
+  const isRead = useResearchStore(s => readByMe(s.readHistory, nodeId));
 
   if (jobStatus) return jobStatus;
   if (!answered) return 'open';

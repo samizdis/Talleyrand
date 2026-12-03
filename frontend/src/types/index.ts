@@ -42,6 +42,8 @@ export interface Highlight {
   prefix?: string;
   suffix?: string;
   createdAt: string;
+  // Who marked it, on a case several people work in.
+  by?: string | null;
 }
 
 export interface PopupPosition {
@@ -91,12 +93,17 @@ export interface DeclinedQuestion {
   reason: DeclineReason | null;
   parentNodeId: string | null;
   declinedAt: string;
+  // Who declined it.
+  by?: string | null;
 }
 
-// A first-read event: the user has read the answer of the given node
+// A first-read event: someone has read the answer of the given node. Reads are
+// per person — `by` says whose. Events from before reads were attributed have
+// no name and count as the case owner's.
 export interface ReadEvent {
   nodeId: string;
   at: string;
+  by?: string | null;
 }
 
 export interface GraphData {
@@ -139,6 +146,10 @@ export interface NodeContent {
   query: string;
   response: string;
 
+  // Who asked it, on a case several people work in (the identity their cases
+  // are stored under). Absent on questions from before this was recorded.
+  askedBy?: string | null;
+
   // Model configuration
   selectedModel: ModelType;
 
@@ -167,6 +178,8 @@ export interface NodeContent {
   // Whole answer marked as especially useful by the user (the heart toggle).
   // Strong positive signal fed to the answerer, suggesters and report. Null/absent = not loved.
   lovedAt?: string | null;
+  // Who marked it so (the signal itself steers the case for everyone on it).
+  lovedBy?: string | null;
 
   // What the answer's web searches turned up, cited or not. Recorded with the
   // answer and replaced when it is regenerated; never enters a prompt.
