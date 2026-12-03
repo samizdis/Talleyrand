@@ -96,7 +96,7 @@ What to know:
 - **Guessing is rate-limited:** ten attempts per username every five minutes, after which that username is refused until the window passes.
 - **Serve it over HTTPS.** Passwords and session tokens cross the network in the clear otherwise. The compose file still binds to `127.0.0.1`; put a TLS-terminating reverse proxy on the same machine in front of that port rather than opening the port itself.
 
-The same mode works on a hosted deployment: set `AUTH_MODE=password` and `AUTH_USERS` on the backend and `VITE_AUTH_MODE=password` on the frontend build, and skip the Google steps in the guide below.
+The same mode works on a hosted deployment — see "Deploy as one service" below for the shortest route.
 
 ## Run it locally for development
 
@@ -163,9 +163,37 @@ To stop: `docker compose down`. To wipe the local database as well: `docker comp
 docker compose up -d --force-recreate backend
 ```
 
-## Deploy
+## Deploy as one service
 
-A deployment is three pieces: a MongoDB database, the backend as a web service, and the frontend as a static site. The instructions below are for [Render](https://render.com), which is what talleyrand.app runs on, but nothing here is Render-specific.
+The shortest route to a hosted instance for a few people: one container that serves both the frontend and the API, plus a MongoDB database. One address, no cross-origin settings, no Google project. The root `Dockerfile` builds it; the steps below are for a [Render](https://render.com) web service with a free [MongoDB Atlas](https://www.mongodb.com/atlas) cluster, but any host that runs one always-on container will do.
+
+**The container must be a single instance that never sleeps.** Running answers, their queue and the live stream all live in the server's memory, so a second instance would not see the first one's jobs, and a host that suspends idle services (Render's free plan does, after 15 minutes) kills answers mid-generation.
+
+**1. Database.** Create a free Atlas cluster, in the same region as the service. Add a database user, allow network access from the service (Render lists a service's outbound IP addresses under **Connect**), and copy the connection string.
+
+**2. Service.** Create a Render **Web Service** from the repository with:
+
+| Setting | Value |
+| --- | --- |
+| Language | Docker |
+| Dockerfile Path | `./Dockerfile` (root directory left empty) |
+| Instance type | Any paid one; 512 MB is enough |
+| Health Check Path | `/backend/health` |
+
+**3. Environment variables.**
+
+| Variable | Notes |
+| --- | --- |
+| `MONGODB_URL` | The Atlas connection string. |
+| `JWT_SECRET_KEY` | `openssl rand -hex 32`. Without it every deploy generates a new one and signs everyone out. |
+| `AUTH_USERS` | The accounts, as in [the section above](#share-it-with-a-few-people-username-and-password-accounts): `{"sam":"scrypt:…","alex":"scrypt:…"}`. In a dashboard, enter it without the surrounding single quotes. |
+| `AUTH_MODE` | Optional; `password` is the default for this image. It is a build argument as well as a runtime setting, because the login page is built for one mode. Render passes a service's environment variables to the Docker build, so setting it there changes both; elsewhere use `--build-arg AUTH_MODE=…`. |
+
+The server refuses to start until `AUTH_USERS` and a reachable `MONGODB_URL` are set, and says which is wrong at the end of its log.
+
+## Deploy as separate services
+
+This is how talleyrand.app itself runs, with Google sign-in. A deployment is three pieces: a MongoDB database, the backend as a web service, and the frontend as a static site. The instructions below are for [Render](https://render.com), which is what talleyrand.app runs on, but nothing here is Render-specific.
 
 Pick the two public URLs up front — one for the site, one for the API (for example `https://example.com` and `https://api.example.com`). Several settings reference each other, and the frontend must be rebuilt if the API URL changes.
 

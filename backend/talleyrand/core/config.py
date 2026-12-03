@@ -170,6 +170,14 @@ class Settings(BaseSettings):
         ),
     )
 
+    frontend_dist: str = Field(
+        default="",
+        description=(
+            "Directory holding the frontend build, for serving the whole app from one "
+            "process (talleyrand.site). Unused when the frontend is hosted separately."
+        ),
+    )
+
     log_llm_requests: bool = Field(
         default=False,
         description="Log full LLM responses to console",

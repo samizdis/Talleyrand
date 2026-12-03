@@ -1,0 +1,12 @@
+# For the root Dockerfile, whose build context is the whole repository.
+.git
+**/node_modules
+**/dist
+**/.pnpm-store
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.env
+**/.env.*
+!**/.env.example
